@@ -1,0 +1,30 @@
+{
+  "publicFrontendBuild": [],
+  "backendRuntime": [
+    "NODE_ENV",
+    "PORT",
+    "PUBLIC_URL",
+    "DATABASE_PATH",
+    "BODY_LIMIT",
+    "GOOGLE_CLIENT_ID",
+    "MICROSOFT_CLIENT_ID",
+    "MICROSOFT_TENANT",
+    "MAIL_FROM"
+  ],
+  "backendSecrets": [
+    "SESSION_SECRET",
+    "GOOGLE_CLIENT_SECRET",
+    "MICROSOFT_CLIENT_SECRET",
+    "SMTP_URL"
+  ],
+  "githubMapping": {
+    "publicFrontendBuild": "environment.variables",
+    "backendRuntime": "environment.variables",
+    "backendSecrets": "environment.secrets"
+  },
+  "environmentFiles": {
+    "development": ".env",
+    "production": ".env.production",
+    "overrideInjectedVariables": false
+  }
+}

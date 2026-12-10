@@ -1,0 +1,1736 @@
+<script setup lang="ts">
+import { useVueFlow } from "@vue-flow/core";
+import {
+  Activity,
+  Check,
+  Cloud,
+  Download,
+  FilePlus,
+  LayoutGrid,
+  Link,
+  Minus,
+  MoreHorizontal,
+  PanelLeft,
+  Plus,
+  Redo2,
+  Scan,
+  SlidersHorizontal,
+  Undo2,
+  Upload,
+  X,
+} from "lucide-vue-next";
+import {
+  computed,
+  nextTick,
+  onMounted,
+  reactive,
+  ref,
+  toRefs,
+  watch,
+} from "vue";
+import {
+  duplicateView,
+  presentationLegend,
+  selectionFor,
+} from "../../../packages/core/src/editor.js";
+import type { View } from "../../../packages/core/src/model.js";
+import AtlasBrand from "../../../packages/brand/AtlasBrand.vue";
+import ArrangeControls from "./ArrangeControls.vue";
+import ContextMenu from "./ContextMenu.vue";
+import EditorCanvas from "./EditorCanvas.vue";
+import EditorTools from "./EditorTools.vue";
+import FileDialogs from "./FileDialogs.vue";
+import ModelNavigator from "./ModelNavigator.vue";
+import PropertiesInspector from "./PropertiesInspector.vue";
+import WorkspaceDialogs from "./WorkspaceDialogs.vue";
+import { type ContextTarget, type MenuAction } from "./context-actions";
+import { useCanvasEdits } from "./use-canvas-edits";
+import { useClipboard } from "./use-clipboard";
+import { useConnections } from "./use-connections";
+import { useDiagramRendering } from "./use-diagram-rendering";
+import { useEditorKeyboard } from "./use-editor-keyboard";
+import { useModelFiles } from "./use-model-files";
+import { useNesting } from "./use-nesting";
+import { useSelection } from "./use-selection";
+import { useWorkspace } from "./use-workspace";
+import {
+  deletionImpact,
+  type Command,
+} from "../../../packages/core/src/commands.js";
+import type { Point } from "../../../packages/core/src/model.js";
+import {
+  emptyModel,
+  humanize,
+  label,
+  layers,
+  uid,
+  type Occurrence,
+} from "../../../packages/core/src/model.js";
+import {
+  absolutePosition,
+  descendants,
+  dissolveContainer,
+  orderedNodes,
+} from "../../../packages/core/src/nesting.js";
+import { viewSvg } from "./export";
+import { plain, useEditor, work } from "./store";
+import {
+  isConnectableType,
+  relationshipDescriptions,
+} from "../../../packages/core/src/relationships.js";
+const navigator = ref<InstanceType<typeof ModelNavigator>>();
+const selectedEdges = ref<string[]>([]),
+  showOverview = ref(false);
+const layoutPreview = ref<View>(),
+  layoutBaseline = ref("");
+const viewHistory = ref<string[]>([]);
+const snapToGrid = ref(true);
+const portEditing = ref(false);
+const showNestingLines = ref(false),
+  geometryEpoch = ref(0),
+  groupName = ref("New group");
+const paletteDragging = ref(false);
+const canvasPane = ref<HTMLElement>();
+const location = window.location;
+const store = useEditor();
+const {
+  fitView,
+  zoomIn,
+  zoomOut,
+  screenToFlowCoordinate,
+  viewport,
+  getSelectedNodes,
+  getSelectedEdges,
+} = useVueFlow();
+const navigation = ref(false),
+  inspector = ref(false),
+  tab = ref<"model" | "palette">("model"),
+  modal = ref(""),
+  busy = ref(false),
+  notice = ref(""),
+  fileInput = ref<HTMLInputElement>(),
+  connectMode = ref(false),
+  connectStart = ref<string>(),
+  selectedEdge = ref<string>(),
+  localProjects = ref<any[]>([]),
+  viewName = ref(""),
+  rename = ref(false);
+const {
+  pendingNest,
+  pendingNestModel,
+  nestOptions,
+  requestNest,
+  finishNest,
+  groupSelection,
+} = useNesting(store, modal, groupName, safely);
+const {
+  guides,
+  cancelledNodeDrag,
+  dragPreview,
+  drag,
+  resize,
+  movePort,
+  addPort,
+  setRouting,
+  editRoute,
+  rerouteView,
+} = useCanvasEdits(store, {
+  snapToGrid,
+  viewport,
+  geometryEpoch,
+  apply,
+  safely,
+  requestNest,
+});
+const { copy, paste, duplicate, hasClipboard } = useClipboard(
+  store,
+  notice,
+  apply,
+);
+const files = reactive(
+  useModelFiles(store, {
+    busy,
+    modal,
+    safely,
+    fit: () => fitView({ padding: 0.2 }),
+  }),
+);
+const { ack } = toRefs(files);
+const { openFile, analysis } = files;
+const workspace = reactive(useWorkspace(store, modal, safely));
+const { cloudDialog, openCloud } = workspace;
+// Keep geometry scans off Vue's deep proxy graph; one snapshot per model revision.
+const renderModel = computed(() => plain(store.model));
+const renderView = computed(() =>
+  renderModel.value.views.find((v) => v.id === store.view.id)!,
+);
+function endpointName(id: string) {
+  const n = store.view.nodes.find((n) => n.id === id);
+  const e = store.model.elements.find((e) => e.id === n?.elementId);
+  return e ? label(e) || humanize(e.type) : n?.label || "Visual frame";
+}
+const {
+  pendingConnection,
+  previewType,
+  pickerDocked,
+  pickerStyle,
+  pendingOptions,
+  isValidConnection,
+  startReconnect,
+  reconnectEdge,
+  endReconnect,
+  startConnection,
+  endConnection,
+  connect,
+  chooseRelationship,
+} = useConnections(store, {
+  renderModel,
+  renderView,
+  canvasPane,
+  viewport,
+  nodes: () => nodes.value,
+  selectedEdge,
+  notice,
+  connectStart,
+  connectMode,
+  fitView,
+  endpointName,
+  apply,
+  safely,
+});
+const { nodes, displayNodes, edges } = useDiagramRendering(store, {
+  renderModel,
+  renderView,
+  geometryEpoch,
+  showNestingLines,
+  portEditing,
+  snapToGrid,
+  selectedEdge,
+  selectedEdges,
+  pendingConnection,
+  previewType,
+});
+const { selectedNode, selectedElement, connection, relationship } =
+  useSelection(store, selectedEdge);
+async function safely(action: () => unknown) {
+  store.error = "";
+  try {
+    await action();
+  } catch (e) {
+    store.error = (e as Error).message;
+  }
+}
+function apply(c: Command[]) {
+  return safely(() => store.apply(c));
+}
+const contextMenu = ref<{
+  x: number;
+  y: number;
+  target: ContextTarget;
+  viewId: string;
+  actions: MenuAction[];
+  invoker: HTMLElement | null;
+}>();
+const placement = ref<{ point: Point; viewId: string }>();
+const deleteElementId = ref<string>();
+const deleteTarget = computed(() =>
+  store.model.elements.find((e) => e.id === deleteElementId.value),
+);
+function requestDelete(id: string) {
+  deleteElementId.value = id;
+  modal.value = "delete";
+}
+function closeContext(restore = false) {
+  const invoker = contextMenu.value?.invoker;
+  contextMenu.value = undefined;
+  if (restore) (invoker?.isConnected ? invoker : canvasPane.value)?.focus();
+}
+function showProperties(rename = false) {
+  inspector.value = true;
+  navigation.value = false;
+  void nextTick(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      ".inspector input:not([type=checkbox])",
+    );
+    if (rename) {
+      input?.focus();
+      input?.select();
+    } else
+      document
+        .querySelector<HTMLElement>(".inspector button, .inspector input")
+        ?.focus();
+  });
+}
+function openArrange() {
+  const details =
+    document.querySelector<HTMLDetailsElement>(".arrange-controls");
+  if (details) {
+    details.open = true;
+    details.querySelector<HTMLElement>("button:not(:disabled)")?.focus();
+  }
+}
+function openCreation(existing: boolean, point: Point) {
+  placement.value = { point, viewId: store.view.id };
+  tab.value = existing ? "model" : "palette";
+  navigator.value?.resetFilters();
+  navigation.value = true;
+  inspector.value = false;
+  void nextTick(() =>
+    document.querySelector<HTMLInputElement>(".search input")?.focus(),
+  );
+}
+function openContext(
+  event: MouseEvent | KeyboardEvent | TouchEvent,
+  target: ContextTarget,
+) {
+  if (
+    (event.target as HTMLElement)?.closest(
+      "input,textarea,select,[contenteditable=true]",
+    )
+  )
+    return;
+  if (modal.value || pendingConnection.value) return;
+  event.preventDefault();
+  event.stopPropagation();
+  closeContext();
+  connectMode.value = false;
+  connectStart.value = undefined;
+  const source = event.target as HTMLElement;
+  const invoker =
+    source.closest<HTMLElement>(
+      "button,.vue-flow__node,.vue-flow__edge,.element-row,.view-row",
+    ) ??
+    canvasPane.value ??
+    null;
+  const rect = invoker?.getBoundingClientRect();
+  const pointer = event instanceof MouseEvent && event.type === "contextmenu";
+  const x = pointer ? event.clientX : (rect?.left ?? 0) + 16;
+  const y = pointer ? event.clientY : (rect?.bottom ?? 0);
+  const pane = canvasPane.value?.getBoundingClientRect();
+  const point = screenToFlowCoordinate(
+    pointer
+      ? { x, y }
+      : {
+          x: (pane?.left ?? 0) + (pane?.width ?? 0) / 2,
+          y: (pane?.top ?? 0) + (pane?.height ?? 0) / 2,
+        },
+  );
+  if (target.kind === "node" && !store.selected.includes(target.id!)) {
+    store.selected = [target.id!];
+    selectedEdges.value = [];
+    selectedEdge.value = undefined;
+  }
+  if (target.kind === "edge" && !selectedEdges.value.includes(target.id!)) {
+    store.selected = [];
+    selectedEdges.value = [target.id!];
+    selectedEdge.value = target.id;
+  }
+  if (target.kind === "node" || target.kind === "edge")
+    selectedEdge.value =
+      target.kind === "edge" ? target.id : selectedEdges.value[0];
+  const actions: MenuAction[] = [];
+  const item = (
+    id: string,
+    label: string,
+    run: () => unknown,
+    extra: Partial<MenuAction> = {},
+  ) => actions.push({ id, label, run, ...extra });
+  const properties = () => showProperties();
+  if (target.kind === "pane") {
+    item("new", "Add element…", () => openCreation(false, point));
+    item("existing", "Add existing element…", () => openCreation(true, point));
+    item("note", "Add note", () => addNote("note", point));
+    item("group", "Add visual group", () => addNote("group", point));
+    item("paste", "Paste here", () => paste(point), {
+      separator: true,
+      disabled: !hasClipboard(),
+    });
+    item("all", "Select all", () => selectMode("all"), {
+      shortcut: "Ctrl/⌘ A",
+    });
+    item("fit", "Fit view", () => fitView({ padding: 0.2 }));
+  } else if (target.kind === "view") {
+    const open = () => {
+      store.viewId = target.id!;
+      store.selected = [];
+      selectedEdges.value = [];
+      selectedEdge.value = undefined;
+      navigation.value = false;
+    };
+    item("open", "Open", open);
+    item("rename", "Rename", () => {
+      open();
+      showProperties(true);
+    });
+    item("duplicate", "Duplicate view", () =>
+      apply(duplicateView(plain(store.model), target.id!)),
+    );
+  } else if (target.kind === "element") {
+    const element = store.model.elements.find((e) => e.id === target.id);
+    if (!element) return;
+    item("add", "Add occurrence to current view", () =>
+      add(element.type, element.id),
+    );
+    item("locate", "Locate in diagram", () => locate(element.id), {
+      disabled: !store.model.views.some((v) =>
+        v.nodes.some((n) => n.elementId === element.id),
+      ),
+    });
+    item("analyze", "Analyze dependencies", () => analysis(element.id));
+    item("delete", "Delete from model…", () => requestDelete(element.id), {
+      danger: true,
+      separator: true,
+    });
+  } else {
+    const nodes = [...store.selected],
+      edges = [...selectedEdges.value];
+    const single = nodes.length + edges.length === 1;
+    const node = single
+      ? store.view.nodes.find((n) => n.id === nodes[0])
+      : undefined;
+    if (single) item("properties", "Properties", properties);
+    if (node) {
+      item("rename", "Rename", () => showProperties(true), { shortcut: "F2" });
+      const element = store.model.elements.find((e) => e.id === node.elementId);
+      if (element && isConnectableType(element.type))
+        item("connect", "Connect from here", () => {
+          connectMode.value = true;
+          connectStart.value = node.id;
+          notice.value = "Select the target element.";
+        });
+      if (node.kind === "viewReference")
+        item("open", "Open linked view", () => openViewReference(node.id));
+      if (node.parentId)
+        item("unnest", "Move out of container", () => requestNest([node.id]));
+      if (store.view.nodes.some((n) => n.parentId === node.id)) {
+        item(
+          "collapse",
+          node.collapsed ? "Expand container" : "Collapse container",
+          () =>
+            apply([
+              {
+                type: "putOccurrence",
+                viewId: store.view.id,
+                node: { ...plain(node), collapsed: !node.collapsed },
+              },
+            ]),
+        );
+        item("dissolve", "Dissolve container in view", () =>
+          apply(dissolveContainer(plain(store.model), store.view.id, node.id)),
+        );
+      }
+    }
+    const included = descendants(store.view, nodes);
+    const covered = new Set<string>(included);
+    let size = -1;
+    while (size !== covered.size) {
+      size = covered.size;
+      for (const c of store.view.connections)
+        if (covered.has(c.source) && covered.has(c.target)) covered.add(c.id);
+    }
+    if (nodes.length && edges.every((id) => covered.has(id))) {
+      item("copy", "Copy", copy, { separator: true, shortcut: "Ctrl/⌘ C" });
+      item(
+        "duplicate",
+        node?.elementId ? "Duplicate occurrence" : "Duplicate",
+        duplicate,
+        { shortcut: "Ctrl/⌘ D" },
+      );
+    }
+    if (nodes.length && !edges.length) {
+      if (nodes.length > 1)
+        item("group", "Group selection…", () => {
+          groupName.value = "New group";
+          modal.value = "group";
+        });
+      item("arrange", "Arrange…", openArrange);
+    }
+    if (
+      single &&
+      edges.length &&
+      store.view.connections.find((c) => c.id === edges[0])?.kind !==
+        "annotation"
+    )
+      item("routing", "Routing…", () => {
+        properties();
+        void nextTick(() =>
+          document
+            .querySelector<HTMLElement>(
+              ".routing-inspector input,.routing-inspector select,.routing-inspector button",
+            )
+            ?.focus(),
+        );
+      });
+    const children = [...included].filter((id) => !nodes.includes(id)).length;
+    item(
+      "remove",
+      children
+        ? `Remove from view (includes ${children} contained objects)`
+        : "Remove from view",
+      remove,
+      { separator: true, shortcut: "Del" },
+    );
+    if (node?.elementId)
+      item(
+        "delete",
+        "Delete from model…",
+        () => requestDelete(node.elementId!),
+        { danger: true },
+      );
+  }
+  contextMenu.value = { x, y, target, actions, viewId: store.view.id, invoker };
+}
+function chooseContext(action: MenuAction) {
+  if (
+    !contextMenu.value ||
+    contextMenu.value.viewId !== store.view.id ||
+    action.disabled
+  )
+    return;
+  const { target } = contextMenu.value;
+  const exists =
+    target.kind === "pane" ||
+    (target.kind === "node" &&
+      store.view.nodes.some((n) => n.id === target.id)) ||
+    (target.kind === "edge" &&
+      store.view.connections.some((c) => c.id === target.id)) ||
+    (target.kind === "element" &&
+      store.model.elements.some((e) => e.id === target.id)) ||
+    (target.kind === "view" &&
+      store.model.views.some((v) => v.id === target.id));
+  closeContext(true);
+  if (!exists) return;
+  void safely(async () => {
+    await action.run();
+    await nextTick();
+    if (document.activeElement === document.body && !modal.value)
+      canvasPane.value?.focus();
+  });
+}
+function contextKey(event: KeyboardEvent, target: ContextTarget) {
+  if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))
+    openContext(event, target);
+}
+watch(
+  () => store.model,
+  () => closeContext(),
+);
+watch(
+  () => store.viewId,
+  () => {
+    closeContext();
+    placement.value = undefined;
+  },
+);
+watch(viewport, () => closeContext(), { deep: true });
+watch(modal, (value) => {
+  if (value) closeContext();
+});
+watch(navigation, (value) => {
+  if (!value) placement.value = undefined;
+});
+
+function add(
+  type: string,
+  elementId?: string,
+  position?: { x: number; y: number },
+) {
+  position ??=
+    placement.value?.viewId === store.view.id
+      ? placement.value.point
+      : undefined;
+  placement.value = undefined;
+  const id = elementId ?? uid();
+  const count = store.view.nodes.length;
+  let x = 80,
+    y = 80;
+  for (let i = 0; i < 10000; i++) {
+    x = 80 + (i % 3) * 240;
+    y = 80 + Math.floor(i / 3) * 130;
+    if (
+      !store.view.nodes.some(
+        (n) =>
+          !n.parentId &&
+          x < n.x + n.width + 20 &&
+          x + 220 > n.x &&
+          y < n.y + n.height + 20 &&
+          y + 104 > n.y,
+      )
+    )
+      break;
+  }
+  if (position) {
+    x = Math.round((position.x - 100) / 10) * 10;
+    y = Math.round((position.y - 42) / 10) * 10;
+  }
+  const element = {
+    id,
+    type,
+    labels: { en: `New ${humanize(type).toLowerCase()}` },
+    documentation: {},
+    properties: {},
+  };
+  const node: Occurrence = {
+    id: uid(),
+    kind: "element",
+    elementId: id,
+    x,
+    y,
+    width: /Junction$/.test(type) ? 24 : type === "Grouping" ? 500 : 200,
+    height: /Junction$/.test(type) ? 24 : type === "Grouping" ? 300 : 84,
+    style: {},
+  };
+  const commands: Command[] = elementId
+    ? []
+    : [{ type: "putElement", element }];
+  commands.push({ type: "putOccurrence", viewId: store.view.id, node });
+  const parent = position
+    ? store.view.nodes
+        .filter(
+          (n) =>
+            n.kind !== "note" &&
+            n.width >= node.width + 48 &&
+            n.height >= node.height + 88,
+        )
+        .filter((n) => {
+          const p = absolutePosition(store.view, n.id);
+          return (
+            position.x > p.x &&
+            position.x < p.x + n.width &&
+            position.y > p.y + 48 &&
+            position.y < p.y + n.height
+          );
+        })
+        .sort((a, b) => a.width * a.height - b.width * b.height)[0]
+    : undefined;
+  void safely(async () => {
+    await store.apply(commands);
+    store.selected = [node.id];
+    navigation.value = false;
+    inspector.value = true;
+    if (parent) requestNest([node.id], parent.id);
+  });
+}
+function addNote(kind: "note" | "group", position?: Point) {
+  const node: Occurrence = {
+    id: uid(),
+    kind,
+    label: kind === "note" ? "Add a note" : "Group",
+    x: position?.x ?? 120,
+    y: position?.y ?? 120,
+    width: kind === "group" ? 500 : 200,
+    height: kind === "group" ? 300 : 100,
+    style: {},
+  };
+  void apply([{ type: "putOccurrence", viewId: store.view.id, node }]);
+  store.selected = [node.id];
+}
+function select(id: string, shift = false) {
+  selectedEdge.value = undefined;
+  if (!shift) selectedEdges.value = [];
+  if (connectMode.value) {
+    const node = store.view.nodes.find((n) => n.id === id);
+    if (
+      !isConnectableType(
+        store.model.elements.find((e) => e.id === node?.elementId)?.type ?? "",
+      )
+    ) {
+      notice.value =
+        "Select a model element, rather than a note or visual group.";
+      return;
+    }
+    if (!connectStart.value) {
+      connectStart.value = id;
+      notice.value = "Select the target element.";
+    } else {
+      void connect({
+        source: connectStart.value,
+        target: id,
+        sourceHandle: null,
+        targetHandle: null,
+      });
+      connectStart.value = undefined;
+      connectMode.value = false;
+      notice.value = "";
+    }
+    return;
+  }
+  store.selected = shift ? [...new Set([...store.selected, id])] : [id];
+}
+function paletteOver(event: DragEvent) {
+  if (event.dataTransfer?.types.includes("application/x-archimate-element")) {
+    event.preventDefault();
+    event.dataTransfer.dropEffect = "copy";
+  }
+}
+function dropElement(event: DragEvent) {
+  const data = event.dataTransfer?.getData("application/x-archimate-element");
+  paletteDragging.value = false;
+  if (!data) return;
+  event.preventDefault();
+  try {
+    const payload = JSON.parse(data);
+    if (payload.elementId) {
+      if (
+        !store.model.elements.some(
+          (e) => e.id === payload.elementId && e.type === payload.type,
+        )
+      )
+        return;
+    } else if (!Object.values(layers).flat().includes(payload.type)) return;
+    add(
+      payload.type,
+      payload.elementId,
+      screenToFlowCoordinate({ x: event.clientX, y: event.clientY }),
+    );
+  } catch {
+    store.error = "Could not add this element. Try dragging it again.";
+  }
+}
+function remove() {
+  const commands: Command[] = [
+    ...new Set([
+      ...selectedEdges.value,
+      ...(selectedEdge.value ? [selectedEdge.value] : []),
+    ]),
+  ].map((id) => ({ type: "removeConnection", viewId: store.view.id, id }));
+  commands.push(
+    ...store.selected.map((id) => ({
+      type: "removeOccurrence" as const,
+      viewId: store.view.id,
+      id,
+    })),
+  );
+  const result = commands.length ? apply(commands) : Promise.resolve();
+  selectedEdges.value = [];
+  selectedEdge.value = undefined;
+  store.selected = [];
+  return result;
+}
+
+async function layout() {
+  busy.value = true;
+  await safely(async () => {
+    const view = await work({ type: "layout", view: store.view });
+    await store.apply([{ type: "putView", view }]);
+    await nextTick();
+    fitView({ padding: 0.2 });
+  });
+  busy.value = false;
+}
+async function previewLayout(direction: string, selected: boolean) {
+  busy.value = true;
+  await safely(async () => {
+    if (selected && !store.selected.length)
+      throw Error("Select objects to lay out.");
+    layoutBaseline.value = JSON.stringify(plain(store.view));
+    layoutPreview.value = await work({
+      type: "layout",
+      view: store.view,
+      direction,
+      ids: selected ? store.selected : undefined,
+    });
+    modal.value = "layout-preview";
+  });
+  busy.value = false;
+}
+async function acceptLayout() {
+  if (layoutBaseline.value !== JSON.stringify(plain(store.view))) {
+    store.error = "The view changed. Preview the layout again.";
+    return;
+  }
+  if (layoutPreview.value)
+    await apply([{ type: "putView", view: plain(layoutPreview.value) }]);
+  modal.value = "";
+  layoutPreview.value = undefined;
+}
+function renameOccurrence(id: string, name: string) {
+  const node = store.view.nodes.find((n) => n.id === id);
+  if (!node) return;
+  const element = store.model.elements.find((e) => e.id === node.elementId);
+  void apply(
+    element
+      ? [
+          {
+            type: "putElement",
+            element: {
+              ...plain(element),
+              labels: { ...element.labels, en: name },
+            },
+          },
+        ]
+      : [
+          {
+            type: "putOccurrence",
+            viewId: store.view.id,
+            node: { ...plain(node), label: name },
+          },
+        ],
+  );
+}
+function selectMode(mode: "all" | "similar" | "complete" | "neighbors") {
+  const selection = selectionFor(store.view, store.model, store.selected, mode);
+  store.selected = selection.nodes;
+  selectedEdges.value = selection.edges;
+  selectedEdge.value = selection.edges[0];
+}
+async function locateOccurrence(id: string, kind = "node") {
+  let target =
+    kind === "connection"
+      ? store.view.connections.find((c) => c.id === id)?.source
+      : id;
+  const visited = new Set<string>();
+  while (
+    target &&
+    !store.view.nodes.some((n) => n.id === target) &&
+    !visited.has(target)
+  ) {
+    visited.add(target);
+    target = store.view.connections.find((c) => c.id === target)?.source;
+  }
+  const ancestors: Command[] = [];
+  let n = store.view.nodes.find((n) => n.id === target);
+  while (n?.parentId) {
+    n = store.view.nodes.find((p) => p.id === n!.parentId);
+    if (n?.collapsed)
+      ancestors.push({
+        type: "putOccurrence",
+        viewId: store.view.id,
+        node: { ...plain(n), collapsed: false },
+      });
+  }
+  if (ancestors.length) await apply(ancestors);
+  if (kind === "connection") {
+    selectedEdge.value = id;
+    selectedEdges.value = [id];
+    store.selected = [];
+  } else {
+    store.selected = [id];
+    selectedEdge.value = undefined;
+    selectedEdges.value = [];
+  }
+  await nextTick();
+  fitView({ nodes: target ? [target] : [], padding: 0.4 });
+}
+function openViewReference(id: string) {
+  const n = store.view.nodes.find((n) => n.id === id);
+  if (n?.viewRef && store.model.views.some((v) => v.id === n.viewRef))
+    store.viewId = n.viewRef;
+}
+watch(
+  () => store.view.id,
+  (id, old) => {
+    if (old && id !== old) viewHistory.value.push(old);
+    selectedEdges.value = [];
+    selectedEdge.value = undefined;
+    store.selected = [];
+  },
+);
+const overviewBounds = computed(() => {
+  const points = store.view.nodes.map((n) => ({
+    ...absolutePosition(store.view, n.id),
+    w: n.width,
+    h: n.height,
+  }));
+  const x = Math.min(0, ...points.map((p) => p.x)) - 20,
+    y = Math.min(0, ...points.map((p) => p.y)) - 20;
+  return `${x} ${y} ${Math.max(500, ...points.map((p) => p.x + p.w)) - x + 20} ${Math.max(300, ...points.map((p) => p.y + p.h)) - y + 20}`;
+});
+const legendItems = computed(() => presentationLegend(store.model, store.view));
+function toggleLegend(value: string) {
+  const p = store.view.presentation;
+  if (!p) return;
+  const muted = new Set(p.mutedValues ?? []);
+  muted.has(value) ? muted.delete(value) : muted.add(value);
+  void apply([
+    {
+      type: "putView",
+      view: {
+        ...plain(store.view),
+        presentation: { ...plain(p), mutedValues: [...muted] },
+      },
+    },
+  ]);
+}
+function previousView() {
+  const id = viewHistory.value.pop();
+  if (id && store.model.views.some((v) => v.id === id)) {
+    store.viewId = id;
+    nextTick(() => viewHistory.value.pop());
+  }
+}
+
+function locate(id: string) {
+  for (const v of store.model.views) {
+    const n = v.nodes.find((n) => n.id === id || n.elementId === id);
+    if (n) {
+      store.viewId = v.id;
+      store.selected = [n.id];
+      modal.value = "";
+      void nextTick(() => locateOccurrence(n.id));
+      return;
+    }
+  }
+  notice.value = "This object has no visual occurrence in a view.";
+}
+async function newView() {
+  const v = emptyModel().views[0];
+  v.labels.en = viewName.value.trim() || "New view";
+  await apply([{ type: "putView", view: v }]);
+  store.viewId = v.id;
+  viewName.value = "";
+  modal.value = "";
+}
+useEditorKeyboard(store, {
+  modal,
+  selectedEdges,
+  contextMenuOpen: () => !!contextMenu.value,
+  connectionPending: () => !!pendingConnection.value,
+  hasSelectedNode: () => !!selectedNode.value,
+  openContext,
+  openInspector: () => {
+    inspector.value = true;
+  },
+  selectMode,
+  apply,
+  copy,
+  paste,
+  duplicate,
+  remove,
+  cancelInteractions(e) {
+    cancelledNodeDrag.value = true;
+    guides.value = [];
+    geometryEpoch.value++;
+    pendingConnection.value = undefined;
+    paletteDragging.value = false;
+    e.preventDefault();
+    if (modal.value) {
+      modal.value = "";
+      return;
+    }
+    navigation.value = false;
+    inspector.value = false;
+    connectMode.value = false;
+    connectStart.value = undefined;
+    notice.value = "";
+    placement.value = undefined;
+  },
+});
+let previousFocus: HTMLElement | null = null;
+watch(modal, async (value, old) => {
+  if (old === "nest" && value !== "nest") {
+    pendingNest.value = undefined;
+    geometryEpoch.value++;
+  }
+  if (value) {
+    if (!old) previousFocus = document.activeElement as HTMLElement;
+    await nextTick();
+    (
+      document.querySelector(
+        ".dialog input:not([type=hidden]),.dialog button",
+      ) as HTMLElement
+    )?.focus();
+  } else {
+    await nextTick();
+    previousFocus?.focus();
+  }
+});
+const authorizeQuery = new URLSearchParams(location.search).get("authorize");
+onMounted(async () => {
+  await store.init();
+  await nextTick();
+  requestAnimationFrame(() => fitView({ padding: 0.3 }));
+  if (authorizeQuery) await workspace.loadConsent(authorizeQuery);
+});
+</script>
+<template>
+  <ContextMenu
+    v-if="contextMenu"
+    :x="contextMenu.x"
+    :y="contextMenu.y"
+    :actions="contextMenu.actions"
+    @close="closeContext"
+    @choose="chooseContext"
+  />
+  <div class="workbench">
+    <header class="topbar" :inert="!!modal">
+      <AtlasBrand />
+      <div class="project-heading">
+        <input
+          v-if="rename"
+          :value="store.model.name"
+          aria-label="Model name"
+          @change="
+            apply([
+              {
+                type: 'renameModel',
+                name: ($event.target as HTMLInputElement).value,
+              },
+            ]);
+            rename = false;
+          "
+          @blur="rename = false"
+        /><button
+          v-else
+          class="project-name quiet"
+          @click="rename = true"
+          title="Rename model"
+        >
+          {{ store.model.name }}</button
+        ><span class="save-state"
+          ><span class="status-dot" />{{
+            store.cloud ? "Cloud project" : "Local project"
+          }}<span class="save-detail"> · {{ store.status }}</span></span
+        >
+      </div>
+      <button
+        class="account quiet"
+        :aria-label="
+          store.session.email
+            ? 'Account and cloud projects'
+            : 'Sign in for cloud storage'
+        "
+        @click="cloudDialog"
+      >
+        <Cloud :size="17" /><span>{{
+          store.session.email ? "Account" : "Sign in"
+        }}</span>
+      </button>
+    </header>
+    <div class="toolbar" :inert="!!modal">
+      <div class="toolbar-group">
+        <button @click="fileInput?.click()"><Upload :size="16" />Import</button
+        ><button
+          @click="
+            modal = 'export';
+            ack = false;
+          "
+        >
+          <Download :size="16" />Export</button
+        ><input
+          ref="fileInput"
+          class="sr-only"
+          type="file"
+          accept=".xml,.archimate,.zip,.json"
+          aria-label="Import model file"
+          @change="openFile"
+        /><button
+          class="icon-button"
+          title="New local model"
+          aria-label="New local model"
+          @click="modal = 'new'"
+        >
+          <FilePlus :size="17" />
+        </button>
+      </div>
+      <div class="toolbar-group">
+        <button
+          class="icon-button"
+          :disabled="!store.canUndo"
+          aria-label="Undo"
+          title="Undo (Ctrl+Z)"
+          @click="store.undo"
+        >
+          <Undo2 :size="17" /></button
+        ><button
+          class="icon-button"
+          :disabled="!store.canRedo"
+          aria-label="Redo"
+          title="Redo (Ctrl+Shift+Z)"
+          @click="store.redo"
+        >
+          <Redo2 :size="17" />
+        </button>
+      </div>
+      <div class="toolbar-group canvas-tools">
+        <button
+          :class="{ active: connectMode }"
+          @click="
+            connectMode = !connectMode;
+            connectStart = undefined;
+          "
+        >
+          <Link :size="16" />Connect</button
+        ><button @click="layout" :disabled="busy">
+          <LayoutGrid :size="16" />Auto layout</button
+        ><button @click="analysis()"><Activity :size="16" />Analyze</button>
+        <button
+          :disabled="!store.selected.length"
+          @click="
+            groupName = 'New group';
+            modal = 'group';
+          "
+        >
+          Group selection
+        </button>
+      </div>
+      <button
+        class="primary save-cloud"
+        @click="store.session.email ? store.saveCloud() : cloudDialog()"
+      >
+        <Cloud :size="16" />Save to cloud
+      </button>
+    </div>
+    <div v-if="store.error" class="message error" role="alert">
+      <span>{{ store.error }}</span><template v-if="store.conflict"
+        ><button @click="openCloud(store.cloud!.id)">Reload cloud</button
+        ><button @click="store.saveCloud(true)">Save as copy</button></template
+      ><button
+        class="icon-button"
+        aria-label="Dismiss error"
+        @click="store.error = ''"
+      >
+        <X :size="16" />
+      </button>
+    </div>
+    <div v-if="notice" class="message" role="status">
+      {{ notice
+      }}<button
+        class="icon-button"
+        aria-label="Dismiss message"
+        @click="notice = ''"
+      >
+        <X :size="16" />
+      </button>
+    </div>
+    <button
+      v-if="store.routingBusy"
+      class="cancel-routing"
+      @click="store.cancelPendingRouting"
+    >
+      Cancel routing
+    </button>
+    <main class="editor-body" :inert="!!modal">
+      <div
+        v-if="navigation || inspector"
+        class="drawer-scrim"
+        @click="
+          navigation = false;
+          inspector = false;
+        "
+      />
+      <ModelNavigator
+        ref="navigator"
+        v-model:open="navigation"
+        v-model:tab="tab"
+        v-model:dragging="paletteDragging"
+        :placement="placement"
+        :context-target="contextMenu?.target"
+        :open-context="openContext"
+        :context-key="contextKey"
+        :locate="locate"
+        :add="add"
+        :add-note="addNote"
+        @view="modal = 'view'"
+        @local="
+          safely(async () => {
+            localProjects = await store.listLocal();
+            modal = 'local';
+          })
+        "
+      />
+
+      <section
+        ref="canvasPane"
+        tabindex="-1"
+        class="canvas-pane"
+        aria-label="Diagram editor"
+      >
+        <div class="canvas-heading">
+          <div>
+            <button
+              class="mobile-only icon-button"
+              aria-label="Open navigation"
+              @click="
+                navigation = true;
+                inspector = false;
+              "
+            >
+              <PanelLeft :size="18" /></button
+            ><span>{{ label(store.view) }}</span
+            ><span class="view-label">Diagram view</span>
+          </div>
+          <button
+            class="quiet"
+            :disabled="!viewHistory.length"
+            @click="previousView"
+          >
+            Back
+          </button>
+          <EditorTools
+            :model="store.model"
+            :view="store.view"
+            :ids="store.selected"
+            :edge-ids="selectedEdges"
+            @change="apply"
+            @select="selectMode"
+            @locate="locateOccurrence"
+            @fit="fitView({ nodes: store.selected, padding: 0.3 })"
+            @error="store.error = $event"
+            @overview="showOverview = !showOverview"
+            @layout="previewLayout"
+          />
+          <button
+            aria-haspopup="menu"
+            aria-label="Canvas actions"
+            :aria-expanded="
+              !!contextMenu &&
+              ['pane', 'node', 'edge'].includes(contextMenu.target.kind)
+            "
+            @click="
+              openContext(
+                $event,
+                store.selected.length
+                  ? { kind: 'node', id: store.selected[0] }
+                  : selectedEdges.length
+                    ? { kind: 'edge', id: selectedEdges[0] }
+                    : { kind: 'pane' },
+              )
+            "
+          >
+            <MoreHorizontal :size="16" />Actions
+          </button>
+          <ArrangeControls
+            :view="store.view"
+            :ids="store.selected"
+            @change="apply"
+            @error="store.error = $event"
+          />
+          <button
+            class="quiet"
+            @click="
+              inspector = !inspector;
+              navigation = false;
+            "
+          >
+            <SlidersHorizontal :size="16" /><span>Properties</span>
+          </button>
+        </div>
+        <EditorCanvas
+          @selection-context-menu="
+            ({ event }) =>
+              openContext(
+                event,
+                store.selected.length
+                  ? { kind: 'node', id: store.selected[0] }
+                  : { kind: 'pane' },
+              )
+          "
+          @node-context-menu="
+            ({ node, event }) =>
+              openContext(event, { kind: 'node', id: node.id })
+          "
+          @edge-context-menu="
+            ({ edge, event }) =>
+              openContext(event, { kind: 'edge', id: edge.id })
+          "
+          @pane-context-menu="(event) => openContext(event, { kind: 'pane' })"
+          @move-start="closeContext()"
+          :nodes="displayNodes"
+          :is-valid-connection="isValidConnection"
+          @dragover="paletteOver"
+          @drop="dropElement"
+          :class="{ 'drop-ready': paletteDragging }"
+          :edges="edges"
+          :snap-to-grid="snapToGrid"
+          @node-click="({ node, event }) => select(node.id, event.shiftKey)"
+          @node-double-click="({ node }) => openViewReference(node.id)"
+          @selection-end="
+            () => {
+              store.selected = getSelectedNodes
+                .filter((n) => n.type !== 'connectionAnchor')
+                .map((n) => n.id);
+              selectedEdges = getSelectedEdges.map((e) => e.id);
+            }
+          "
+          @edge-click="
+            ({ edge, event }) => {
+              selectedEdge = edge.id;
+              selectedEdges = event.shiftKey
+                ? [...new Set([...selectedEdges, edge.id])]
+                : [edge.id];
+              if (!event.shiftKey) store.selected = [];
+              inspector = true;
+            }
+          "
+          @pane-click="
+            store.selected = [];
+            selectedEdge = undefined;
+            selectedEdges = [];
+          "
+          @node-drag-start="cancelledNodeDrag = false"
+          @node-drag="dragPreview"
+          @node-drag-stop="drag"
+          @connect="connect"
+          @connect-start="startConnection"
+          @connect-end="endConnection"
+          @edge-update-start="startReconnect"
+          @edge-update="reconnectEdge"
+          @edge-update-end="endReconnect"
+          :grid-size="store.view.gridSize"
+          @rename="renameOccurrence"
+          @port-move="movePort"
+          @port-add="addPort"
+          @resize="resize"
+          @route-edit="editRoute"
+        />
+        <div
+          v-if="legendItems.length"
+          class="diagram-legend"
+          aria-label="Presentation legend"
+        >
+          <strong>{{ store.view.presentation?.property }}</strong><button
+            v-for="entry in legendItems"
+            :key="entry.value"
+            :aria-pressed="!entry.muted"
+            @click="toggleLegend(entry.value)"
+          >
+            <span :style="{ background: entry.color }" />{{
+              entry.value || "No value"
+            }}{{ entry.muted ? " (dimmed)" : "" }}
+          </button>
+        </div>
+        <svg
+          v-if="guides.length"
+          class="alignment-guides"
+          :style="{
+            top: `${canvasPane?.querySelector('.canvas-heading')?.clientHeight ?? 48}px`,
+          }"
+        >
+          <g
+            :transform="`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`"
+          >
+            <line
+              v-for="(g, i) in guides"
+              :key="i"
+              :x1="g.axis === 'x' ? g.position : -100000"
+              :x2="g.axis === 'x' ? g.position : 100000"
+              :y1="g.axis === 'y' ? g.position : -100000"
+              :y2="g.axis === 'y' ? g.position : 100000"
+              stroke="#245c52"
+              :stroke-width="1 / viewport.zoom"
+              stroke-dasharray="5 5"
+            />
+          </g>
+        </svg>
+        <svg
+          v-if="showOverview"
+          class="diagram-overview"
+          :viewBox="overviewBounds"
+          role="group"
+          aria-label="Diagram overview"
+        >
+          <rect
+            v-for="n in store.view.nodes"
+            :key="n.id"
+            :x="absolutePosition(store.view, n.id).x"
+            :y="absolutePosition(store.view, n.id).y"
+            :width="n.width"
+            :height="n.height"
+            fill="#bfe9f3"
+            stroke="#245c52"
+            tabindex="0"
+            role="button"
+            :aria-label="`Locate ${endpointName(n.id)}`"
+            @click="locateOccurrence(n.id)"
+            @keydown.enter="locateOccurrence(n.id)"
+          />
+          <rect
+            :x="-viewport.x / viewport.zoom"
+            :y="-viewport.y / viewport.zoom"
+            :width="(canvasPane?.clientWidth ?? 500) / viewport.zoom"
+            :height="((canvasPane?.clientHeight ?? 300) - 60) / viewport.zoom"
+            fill="none"
+            stroke="#a73535"
+            stroke-width="3"
+            pointer-events="none"
+          />
+        </svg>
+        <section
+          v-if="pendingConnection"
+          class="relationship-picker"
+          :style="pickerStyle"
+          :class="{ 'picker-docked': pickerDocked }"
+          aria-label="Choose relationship"
+        >
+          <div class="picker-heading">
+            <strong>Choose relationship</strong
+            ><button
+              class="icon-button"
+              aria-label="Cancel connection"
+              @click="pendingConnection = undefined"
+            >
+              <X :size="18" />
+            </button>
+          </div>
+          <p>
+            {{ endpointName(pendingConnection.source) }} →
+            {{ endpointName(pendingConnection.target) }}
+          </p>
+          <button
+            class="quiet"
+            @click="
+              pendingConnection = {
+                ...pendingConnection,
+                source: pendingConnection.target,
+                target: pendingConnection.source,
+              }
+            "
+          >
+            Reverse direction
+          </button>
+          <div class="relationship-options">
+            <button
+              v-for="type in pendingOptions"
+              :key="type"
+              class="relationship-choice"
+              :class="{ previewing: previewType === type }"
+              @mouseenter="previewType = type"
+              @focus="previewType = type"
+              @click="chooseRelationship(type)"
+            >
+              <strong>{{ humanize(type) }}</strong><span>{{
+                relationshipDescriptions[type]
+              }}</span>
+            </button>
+          </div>
+          <p v-if="!pendingOptions.length">
+            No supported relationships in this direction.
+          </p>
+        </section>
+        <div v-if="!store.view.nodes.length" class="canvas-empty">
+          <LayoutGrid :size="30" />
+          <h2>Give this view a starting point</h2>
+          <p>
+            Add an element from the palette, reuse one from your model, or
+            import a file.
+          </p>
+          <button
+            class="primary"
+            @click="
+              tab = 'palette';
+              navigation = true;
+            "
+          >
+            Add an element
+          </button>
+        </div>
+        <div class="mobile-zoom-strip" aria-label="Diagram zoom">
+          <button aria-label="Zoom in" @click="zoomIn()">
+            <Plus :size="18" /></button
+          ><button aria-label="Zoom out" @click="zoomOut()">
+            <Minus :size="18" /></button
+          ><button aria-label="Fit diagram" @click="fitView({ padding: 0.3 })">
+            <Scan :size="18" />
+          </button>
+        </div>
+        <div class="canvas-caption">
+          {{ store.view.nodes.length }} occurrences <span>·</span>
+          {{ store.view.connections.length }} connections <span>·</span>
+          {{
+            connectMode
+              ? "Tap two elements to connect"
+              : "Drag to move · Shift to select"
+          }}
+        </div>
+      </section>
+      <PropertiesInspector
+        v-model:open="inspector"
+        v-model:nesting-lines="showNestingLines"
+        v-model:port-editing="portEditing"
+        v-model:snap-to-grid="snapToGrid"
+        :selected-edge="selectedEdge"
+        :apply="apply"
+        :endpoint-name="endpointName"
+        :request-nest="requestNest"
+        :open-view-reference="openViewReference"
+        :duplicate="duplicate"
+        :remove="remove"
+        :analysis="analysis"
+        :request-delete="requestDelete"
+        :set-routing="setRouting"
+        :reroute-view="rerouteView"
+        @dialog="modal = $event"
+      />
+    </main>
+    <footer class="statusbar">
+      <span><Check :size="13" />{{ busy ? "Working…" : store.status }}</span
+      ><span
+        >Limosa Atlas
+        <span class="desktop-only">· Local-first model workbench</span></span
+      >
+    </footer>
+    <div v-if="modal" class="modal-overlay" @click.self="modal = ''">
+      <section
+        class="dialog"
+        role="dialog"
+        aria-modal="true"
+        :aria-label="modal === 'cloud' ? 'Cloud storage' : modal"
+        tabindex="-1"
+      >
+        <button
+          class="dialog-close icon-button"
+          aria-label="Close dialog"
+          @click="modal = ''"
+        >
+          <X :size="20" />
+        </button>
+        <p v-if="store.error" role="alert" class="danger">{{ store.error }}</p>
+        <template v-if="modal === 'layout-preview' && layoutPreview"
+          ><h2>Preview layout</h2>
+          <p>
+            Locked objects and objects outside the selection remain in place.
+          </p>
+          <div
+            class="layout-preview"
+            v-html="viewSvg(store.model, layoutPreview)"
+          ></div>
+          <button @click="acceptLayout">Apply layout</button
+          ><button
+            @click="
+              modal = '';
+              layoutPreview = undefined;
+            "
+          >
+            Cancel
+          </button></template
+        >
+        <template v-if="modal === 'delete-relationship' && relationship">
+          <h2>Delete relationship from model?</h2>
+          <p>
+            This removes
+            {{
+              deletionImpact(store.model, relationship.id).relationships.length
+            }}
+            relationships (including dependents) and
+            {{
+              deletionImpact(store.model, relationship.id).connections.length
+            }}
+            connections across
+            {{ deletionImpact(store.model, relationship.id).views.length }}
+            views.
+          </p>
+          <ul>
+            <li
+              v-for="v in store.model.views.filter((v) =>
+                v.connections.some((c) =>
+                  deletionImpact(
+                    store.model,
+                    relationship!.id,
+                  ).relationships.includes(c.relationshipId ?? ''),
+                ),
+              )"
+            >
+              {{ label(v) }} ·
+              {{
+                v.connections.filter((c) =>
+                  deletionImpact(
+                    store.model,
+                    relationship!.id,
+                  ).relationships.includes(c.relationshipId ?? ""),
+                ).length
+              }}
+              connections
+            </li>
+          </ul>
+          <button @click="modal = ''">Cancel</button
+          ><button
+            class="danger"
+            @click="
+              apply([{ type: 'deleteRelationship', id: relationship.id }]);
+              modal = '';
+              selectedEdge = undefined;
+            "
+          >
+            Delete relationship from model
+          </button>
+        </template>
+        <template v-if="modal === 'group'">
+          <h2>Group selected objects</h2>
+          <label>Group name<input v-model="groupName" /></label>
+          <details class="group-selection">
+            <summary>
+              Choose objects ({{ store.selected.length }} selected)
+            </summary>
+            <div>
+              <label v-for="n in orderedNodes(store.view)" :key="n.id"
+                ><input
+                  type="checkbox"
+                  v-model="store.selected"
+                  :value="n.id"
+                />{{ endpointName(n.id) }}</label
+              >
+            </div>
+          </details>
+          <p>
+            Choose whether this is a visual frame or a Grouping element with
+            model relationships.
+          </p>
+          <button
+            :disabled="!store.selected.length"
+            @click="groupSelection('visual')"
+          >
+            Visual frame
+          </button>
+          <button
+            :disabled="
+              !store.selected.length ||
+              store.selected.some(
+                (id) => !store.view.nodes.find((n) => n.id === id)?.elementId,
+              )
+            "
+            @click="groupSelection('Aggregation')"
+          >
+            Grouping with Aggregation
+          </button>
+          <button
+            :disabled="
+              !store.selected.length ||
+              store.selected.some(
+                (id) => !store.view.nodes.find((n) => n.id === id)?.elementId,
+              )
+            "
+            @click="groupSelection('Composition')"
+          >
+            Grouping with Composition
+          </button>
+          <p class="muted">
+            Aggregation allows shared members. Composition gives each member a
+            single whole.
+          </p>
+        </template>
+        <template v-if="modal === 'nest' && pendingNest">
+          <h2>Nest objects in {{ endpointName(pendingNest.parentId) }}</h2>
+          <p>
+            Choose the relationship represented by containment. The relationship
+            stays in the model; its line is hidden while nested.
+          </p>
+          <button
+            v-for="type in nestOptions"
+            :key="type"
+            class="report-row"
+            @click="finishNest(type)"
+          >
+            <strong>{{ type }}</strong><span>{{
+              relationshipDescriptions[type]
+            }}</span>
+          </button>
+          <p v-if="!nestOptions.length">
+            No supported semantic nesting relationship for these objects.
+          </p>
+          <button @click="finishNest()">Visual containment only</button>
+          <p class="muted">
+            Moving an object out restores its connection line without deleting
+            the relationship.
+          </p>
+        </template>
+        <template v-if="modal === 'local'"
+          ><h2>Local projects</h2>
+          <p>
+            Saved on this device. These copies remain available when you sign
+            out.
+          </p>
+          <button
+            v-for="p in localProjects"
+            :key="p.id"
+            class="report-row"
+            @click="
+              safely(async () => {
+                await store.openLocal(p.id);
+                modal = '';
+              })
+            "
+          >
+            {{ p.name }}<span>{{ p.cloud ? "Cloud copy" : "Local" }}</span>
+          </button>
+          <p v-if="!localProjects.length">No saved projects yet.</p></template
+        >
+        <template v-if="modal === 'new'"
+          ><h2>Create a local model</h2>
+          <p>Your current project remains in local recovery storage.</p>
+          <button
+            class="primary"
+            @click="
+              store.replace(emptyModel());
+              modal = '';
+            "
+          >
+            Create model
+          </button></template
+        >
+        <template v-if="modal === 'delete-view'"
+          ><h2>Delete {{ label(store.view) }}?</h2>
+          <p>Model elements and relationships remain available in the model.</p>
+          <button
+            class="danger"
+            @click="
+              apply([{ type: 'deleteView', id: store.view.id }]);
+              store.viewId = store.model.views[0].id;
+              modal = '';
+            "
+          >
+            Delete view
+          </button></template
+        >
+        <template v-if="modal === 'view'"
+          ><h2>Add a view</h2>
+          <label
+            >View name<input
+              v-model="viewName"
+              autofocus
+              @keyup.enter="newView" /></label
+          ><button class="primary" @click="newView">
+            Create view
+          </button></template
+        >
+        <FileDialogs
+          :modal="modal"
+          :busy="busy"
+          :files="files"
+          :selected-element="selectedElement"
+          :locate="locate"
+        />
+        <template v-if="modal === 'delete' && deleteTarget"
+          ><h2>Delete {{ label(deleteTarget) }}?</h2>
+          <p>
+            This removes the element,
+            {{
+              deletionImpact(store.model, deleteTarget.id).relationships.length
+            }}
+            relationships and
+            {{
+              deletionImpact(store.model, deleteTarget.id).occurrences.length
+            }}
+            occurrences across
+            {{ deletionImpact(store.model, deleteTarget.id).views.length }}
+            views.
+          </p>
+          <button
+            class="danger"
+            @click="
+              apply([
+                {
+                  type: 'deleteElement',
+                  id: deleteTarget!.id,
+                  confirmed: true,
+                },
+              ]);
+              store.selected = [];
+              modal = '';
+            "
+          >
+            Delete from model
+          </button></template
+        >
+        <WorkspaceDialogs
+          v-model:modal="modal"
+          v-model:notice="notice"
+          :workspace="workspace"
+          :safely="safely"
+        />
+      </section>
+    </div>
+  </div>
+</template>
+
+<style src="./editor.css"></style>

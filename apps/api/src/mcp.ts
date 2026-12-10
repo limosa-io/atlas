@@ -1,0 +1,271 @@
+import { toNodeHandler } from "@modelcontextprotocol/node";
+import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
+import type { FastifyInstance, FastifyRequest } from "fastify";
+import { existsSync, readFileSync } from "node:fs";
+import { z } from "zod";
+import { commandSchema } from "../../../packages/core/src/commands.js";
+import { emptyModel, modelSchema } from "../../../packages/core/src/model.js";
+import type { Repository } from "./db.js";
+import { grantRepository } from "./grants.js";
+import type { Grant } from "./oauth.js";
+import { processModel } from "./processing.js";
+import { projectService } from "./projects.js";
+export function createServer(repo: Repository, grant: Grant) {
+  const projects = projectService(repo);
+  const grants = grantRepository(repo);
+  const server = new McpServer({ name: "limosa-atlas", version: "0.1.0" });
+  const allowed = (id: string, write = false) => {
+    if (
+      !grant.projects.includes(id) ||
+      !grant.scopes.includes(write ? "projects:write" : "projects:read")
+    )
+      throw Object.assign(
+        Error("This grant does not allow access to the project."),
+        { code: "forbidden" },
+      );
+    return repo.get(grant.owner, id);
+  };
+  const result = (data: any) => ({
+    content: [{ type: "text" as const, text: JSON.stringify(data) }],
+    structuredContent: data,
+  });
+  const run = (fn: (args: any) => any) => async (args: any) => {
+    try {
+      return result(await fn(args));
+    } catch (e: any) {
+      return {
+        isError: true,
+        ...result({
+          error: {
+            code: e.code ?? "validation-error",
+            message: e.message,
+            details: e.details ?? [],
+          },
+        }),
+      };
+    }
+  };
+  const project = { projectId: z.string() };
+  const mutation = {
+    ...project,
+    expectedRevision: z.number().int().positive(),
+  };
+  server.registerTool(
+    "list_projects",
+    {
+      description: "List cloud projects authorized by this grant.",
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    run(() => ({
+      projects: grant.scopes.includes("projects:read")
+        ? (repo.list(grant.owner) as any[]).filter((p) =>
+            grant.projects.includes(p.id),
+          )
+        : [],
+    })),
+  );
+  server.registerTool(
+    "read_project",
+    {
+      description: "Read a cloud model and its current revision.",
+      inputSchema: z.object(project),
+      annotations: { readOnlyHint: true },
+      _meta: { ui: { resourceUri: "ui://archimate/editor.html" } },
+    },
+    run(({ projectId }) => allowed(projectId)),
+  );
+  server.registerTool(
+    "search_model",
+    {
+      description:
+        "Search elements, relationships and views by label, type, documentation or property.",
+      inputSchema: z.object({ ...project, query: z.string().max(1000) }),
+      annotations: { readOnlyHint: true },
+    },
+    run(({ projectId, query }) => {
+      const m = allowed(projectId).model;
+      return Object.fromEntries(
+        (["elements", "relationships", "views"] as const).map((k) => [
+          k,
+          m[k].filter((o: any) =>
+            JSON.stringify(o).toLowerCase().includes(query.toLowerCase()),
+          ),
+        ]),
+      );
+    }),
+  );
+  server.registerTool(
+    "analyze_model",
+    {
+      description:
+        "Validate references, list orphans and usage, and traverse dependencies. Reachability is not formal derivation.",
+      inputSchema: z.object({
+        ...project,
+        elementId: z.string().optional(),
+        direction: z.enum(["incoming", "outgoing"]).default("outgoing"),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    run(({ projectId, elementId, direction }) =>
+      processModel({
+        type: "analyze",
+        model: allowed(projectId).model,
+        elementId,
+        direction,
+      }),
+    ),
+  );
+  server.registerTool(
+    "create_project",
+    {
+      description:
+        "Create a cloud project. Requires the explicit projects:create scope.",
+      inputSchema: z.object({ name: z.string().min(1).max(1000) }),
+    },
+    run(({ name }) => {
+      if (!grant.scopes.includes("projects:create"))
+        throw Error("Project creation was not authorized.");
+      const p = projects.create(grant.owner, emptyModel(name));
+      grants.addProject(grant, p.id);
+      return p;
+    }),
+  );
+  server.registerTool(
+    "apply_commands",
+    {
+      description:
+        "Apply a typed atomic batch at an expected revision. Conflicts preserve the current model.",
+      inputSchema: z.object({
+        ...mutation,
+        commands: z.array(commandSchema).min(1).max(5000),
+      }),
+      _meta: { ui: { resourceUri: "ui://archimate/editor.html" } },
+    },
+    run(async ({ projectId, expectedRevision, commands }) => {
+      allowed(projectId, true);
+      return projects.apply(
+        grant.owner,
+        projectId,
+        expectedRevision,
+        commands,
+        grant.id,
+      );
+    }),
+  );
+  server.registerTool(
+    "create_view",
+    {
+      description: "Create a named empty view in a cloud model.",
+      inputSchema: z.object({ ...mutation, name: z.string().min(1) }),
+    },
+    run(({ projectId, expectedRevision, name }) => {
+      allowed(projectId, true);
+      return projects.createView(
+        grant.owner,
+        projectId,
+        expectedRevision,
+        name,
+        grant.id,
+      );
+    }),
+  );
+  server.registerTool(
+    "import_model",
+    {
+      description:
+        "Replace a cloud model from XML at an expected revision; review compatibility issues in the result.",
+      inputSchema: z.object({ ...mutation, xml: z.string().max(20000000) }),
+    },
+    run(async ({ projectId, expectedRevision, xml }) => {
+      allowed(projectId, true);
+      const imported = await processModel({ type: "import", input: xml });
+      return {
+        ...projects.replace(
+          grant.owner,
+          projectId,
+          expectedRevision,
+          modelSchema.parse(imported.model),
+          { actor: grant.id },
+        ),
+        issues: imported.issues,
+      };
+    }),
+  );
+  server.registerTool(
+    "export_model",
+    {
+      description:
+        "Export a model as XML. Acknowledge potential information loss for imported projects.",
+      inputSchema: z.object({
+        ...project,
+        format: z.enum(["exchange", "archi"]),
+        acknowledgeLoss: z.boolean().default(false),
+        viewIds: z.array(z.string()).optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    run(({ projectId, format, acknowledgeLoss, viewIds }) =>
+      processModel({
+        type: "export",
+        model: allowed(projectId).model,
+        format,
+        acknowledgeLoss,
+        viewIds,
+      }),
+    ),
+  );
+  server.registerResource(
+    "editor",
+    "ui://archimate/editor.html",
+    {
+      mimeType: "text/html;profile=mcp-app",
+      description:
+        "Limosa Atlas editor; project access remains subject to each tool authorization.",
+    },
+    async () => ({
+      contents: [
+        {
+          uri: "ui://archimate/editor.html",
+          mimeType: "text/html;profile=mcp-app",
+          text: existsSync("dist/mcp/index.html")
+            ? readFileSync("dist/mcp/index.html", "utf8")
+            : '<html lang="en"><body>Build the MCP App with npm run build:mcp. Tool-only editing remains available.</body></html>',
+          _meta: {
+            ui: {
+              csp: { connectDomains: [], resourceDomains: [] },
+              permissions: {},
+            },
+          },
+        },
+      ],
+    }),
+  );
+  return server;
+}
+export function registerMcp(
+  app: FastifyInstance,
+  repo: Repository,
+  authorize: (req: FastifyRequest) => Grant,
+  publicUrl: string,
+) {
+  app.all("/mcp", async (req, reply) => {
+    let grant: Grant;
+    try {
+      grant = authorize(req);
+    } catch {
+      reply.header(
+        "WWW-Authenticate",
+        `Bearer resource_metadata="${publicUrl}/.well-known/oauth-protected-resource"`,
+      );
+      return reply.code(401).send({ error: "unauthorized" });
+    }
+    if (req.headers.origin && req.headers.origin !== new URL(publicUrl).origin)
+      return reply.code(403).send({ error: "origin-not-allowed" });
+    const handler = toNodeHandler(
+      createMcpHandler(() => createServer(repo, grant)),
+    );
+    reply.hijack();
+    await handler(req.raw, reply.raw, req.body);
+  });
+}

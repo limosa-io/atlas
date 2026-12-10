@@ -1,0 +1,236 @@
+<script setup lang="ts">
+defineOptions({ inheritAttrs: false });
+import { computed, ref } from "vue";
+import {
+  BaseEdge,
+  useVueFlow,
+  getSmoothStepPath,
+  EdgeLabelRenderer,
+  type Position,
+} from "@vue-flow/core";
+import { edgeNotation } from "./edge-notation.js";
+import RouteControls from "./RouteControls.vue";
+import { svgPath, pathLabel } from "../../core/src/routing-geometry.js";
+import type { Point } from "../../core/src/model.js";
+const emit = defineEmits(["route-edit"]);
+const { screenToFlowCoordinate } = useVueFlow();
+function insertPoint(event: MouseEvent) {
+  if (!props.data?.canEdit) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const p = screenToFlowCoordinate({ x: event.clientX, y: event.clientY });
+  const points = routed.value as Point[] | undefined;
+  if (!points?.length) return;
+  let best = { distance: Infinity, index: 0, point: p };
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i],
+      b = points[i + 1],
+      dx = b.x - a.x,
+      dy = b.y - a.y,
+      l = dx * dx + dy * dy;
+    if (!l) continue;
+    const t = Math.max(
+      0,
+      Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l),
+    );
+    const point = { x: a.x + t * dx, y: a.y + t * dy },
+      distance = Math.hypot(p.x - point.x, p.y - point.y);
+    if (distance < best.distance) best = { distance, index: i, point };
+  }
+  if (best.distance < Infinity)
+    emit("route-edit", {
+      kind: "insert",
+      index: best.index,
+      point: best.point,
+    });
+}
+const preview = ref<Point[]>();
+const props = defineProps<{
+  id: string;
+  sourceX: number;
+  sourceY: number;
+  targetX: number;
+  targetY: number;
+  sourcePosition?: Position;
+  targetPosition?: Position;
+  selected?: boolean;
+  data?: any;
+}>();
+const endpointHandles = computed(() => [
+  {
+    x:
+      props.sourceX +
+      (props.sourcePosition === "left"
+        ? -10
+        : props.sourcePosition === "right"
+          ? 10
+          : 0),
+    y:
+      props.sourceY +
+      (props.sourcePosition === "top"
+        ? -10
+        : props.sourcePosition === "bottom"
+          ? 10
+          : 0),
+  },
+  {
+    x:
+      props.targetX +
+      (props.targetPosition === "left"
+        ? -10
+        : props.targetPosition === "right"
+          ? 10
+          : 0),
+    y:
+      props.targetY +
+      (props.targetPosition === "top"
+        ? -10
+        : props.targetPosition === "bottom"
+          ? 10
+          : 0),
+  },
+]);
+const previewIssue = computed(() =>
+  preview.value ? props.data?.routeIssue?.(preview.value) : undefined,
+);
+const routed = computed(() => preview.value ?? props.data?.routing?.resolved);
+const labelPosition = computed(() =>
+  !preview.value && props.data?.labelPosition
+    ? props.data.labelPosition
+    : routed.value?.length
+      ? pathLabel(routed.value, props.data?.routing?.label)
+      : {
+          x: (props.sourceX + props.targetX) / 2,
+          y: (props.sourceY + props.targetY) / 2,
+        },
+);
+const path = computed(() =>
+  routed.value?.length
+    ? svgPath(routed.value)
+    : props.data?.bendpoints?.length
+      ? `M${props.sourceX},${props.sourceY} ${props.data.bendpoints.map((p: any) => `L${p.x},${p.y}`).join(" ")} L${props.targetX},${props.targetY}`
+      : getSmoothStepPath(props)[0],
+);
+const notation = computed(() =>
+  edgeNotation(
+    props.data?.concept,
+    props.data?.accessType,
+    props.data?.isDirected,
+  ),
+);
+const dashed = computed(() => notation.value.dash);
+const endArrow = computed(() => notation.value.end);
+const startArrow = computed(() => notation.value.start);
+</script>
+<template>
+  <defs
+    ><marker
+      :id="`${id}-end`"
+      viewBox="0 0 12 12"
+      refX="11"
+      refY="6"
+      markerWidth="10"
+      markerHeight="10"
+      orient="auto-start-reverse"
+      ><path
+        v-if="['Realization', 'Specialization'].includes(data?.concept)"
+        d="M1 1L11 6L1 11Z"
+        fill="white"
+        stroke="#536477" /><path
+        v-else-if="['Assignment', 'Triggering', 'Flow'].includes(data?.concept)"
+        d="M1 1L11 6L1 11Z"
+        fill="#536477"
+        stroke="#536477" /><path
+        v-else
+        d="M2 2L10 6L2 10"
+        fill="none"
+        stroke="#536477" /></marker
+    ><marker
+      :id="`${id}-start`"
+      viewBox="0 0 14 12"
+      refX="1"
+      refY="6"
+      markerWidth="12"
+      markerHeight="10"
+      orient="auto"
+      ><path
+        v-if="['Composition', 'Aggregation'].includes(data?.concept)"
+        d="M1 6L7 1L13 6L7 11Z"
+        :fill="data?.concept === 'Composition' ? '#536477' : 'white'"
+        stroke="#536477" /><circle
+        v-else-if="data?.concept === 'Assignment'"
+        cx="5"
+        cy="6"
+        r="3"
+        fill="#536477" /><path
+        v-else
+        d="M10 2L2 6L10 10"
+        fill="none"
+        stroke="#536477" /></marker></defs
+  ><g @dblclick="insertPoint"
+    ><BaseEdge
+      :id="id"
+      :path="path"
+      :style="{
+        stroke:
+          previewIssue || data?.routing?.status === 'conflict'
+            ? '#a73535'
+            : selected
+              ? '#245c52'
+              : '#536477',
+        strokeWidth: selected ? 2.5 : 1.4,
+        strokeDasharray: dashed,
+      }"
+      :marker-end="endArrow ? `url(#${id}-end)` : undefined"
+      :marker-start="
+        ['Composition', 'Aggregation', 'Assignment'].includes(data?.concept) ||
+        startArrow
+          ? `url(#${id}-start)`
+          : undefined
+      " /></g
+  ><EdgeLabelRenderer v-if="data?.label"
+    ><span
+      class="edge-label"
+      :style="{
+        transform: `translate(-50%, -50%) translate(${labelPosition.x}px,${labelPosition.y}px)`,
+      }"
+      >{{ data.label }}</span
+    ></EdgeLabelRenderer
+  >
+  <EdgeLabelRenderer v-if="previewIssue">
+    <span
+      class="edge-label route-feedback"
+      role="status"
+      :style="{
+        transform: `translate(-50%, 0) translate(${labelPosition.x}px,${labelPosition.y + 20}px)`,
+      }"
+      >{{ previewIssue }} Release to cancel this move.</span
+    >
+  </EdgeLabelRenderer>
+  <RouteControls
+    v-if="selected && data?.canEdit && routed?.length"
+    :points="data.routing.resolved"
+    :pins="data.pins ?? []"
+    :endpoints="endpointHandles"
+    :orthogonal="data.routing.style !== 'polyline'"
+    :grid-size="data.gridSize"
+    @preview="preview = $event"
+    @edit="emit('route-edit', $event)"
+  />
+</template>
+<style>
+.route-feedback {
+  max-width: 260px;
+  color: #a73535 !important;
+  border: 1px solid currentColor;
+}
+.edge-label {
+  position: absolute;
+  background: #fff;
+  padding: 3px 6px;
+  font-size: 11px;
+  color: #243443;
+  border-radius: 3px;
+  pointer-events: none;
+}
+</style>

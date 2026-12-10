@@ -1,0 +1,10 @@
+node_modules
+.git
+.env
+.env.production
+.env.*.local
+data
+dist
+.impeccable/review
+test-results
+playwright-report

@@ -1,0 +1,140 @@
+import type { Ref } from "vue";
+import type { Model } from "../../../packages/core/src/model.js";
+import type {
+  ProjectLocation,
+  ProjectSnapshot,
+} from "../../../packages/core/src/project.js";
+import { apiClient, ApiError } from "./api-client";
+import { plain } from "./snapshot";
+export interface Session {
+  email: string | null;
+  csrf?: string;
+}
+interface CloudState {
+  model: Ref<Model>;
+  cloud: Ref<ProjectLocation | null>;
+  dirty: Ref<boolean>;
+  conflict: Ref<boolean>;
+  session: Ref<Session>;
+  error: Ref<string>;
+  status: Ref<string>;
+}
+export function cloudSync(
+  state: CloudState,
+  hooks: {
+    generation: () => number;
+    workspaceEpoch: () => number;
+    persist: () => Promise<void>;
+    replace: (model: Model, location: ProjectLocation) => void;
+  },
+) {
+  const { model, cloud, dirty, conflict, session, error, status } = state;
+  const { generation, workspaceEpoch, persist, replace } = hooks;
+  const request = apiClient(() => session.value.csrf);
+  async function api<T = unknown>(
+    path: string,
+    options?: RequestInit,
+  ): Promise<T> {
+    const epoch = workspaceEpoch();
+    try {
+      return await request<T>(path, options);
+    } catch (error) {
+      if (
+        epoch === workspaceEpoch() &&
+        error instanceof ApiError &&
+        error.status === 409
+      ) {
+        conflict.value = true;
+        void persist();
+      }
+      throw error;
+    }
+  }
+  let saving = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let polling: ReturnType<typeof setInterval> | undefined;
+  async function saveCloud(asCopy = false) {
+    if (saving) return;
+    const epoch = workspaceEpoch();
+    try {
+      if (!session.value.email) throw Error("Sign in before saving to cloud.");
+      if (conflict.value && !asCopy)
+        throw Error(
+          "A newer cloud revision exists. Reload it or save your work as a copy.",
+        );
+      saving = true;
+      status.value = "Saving to cloud…";
+      const current = generation();
+      const originalId = model.value.id;
+      const target = asCopy ? null : cloud.value;
+      const p = await api<ProjectSnapshot>(
+        target ? `/api/projects/${target.id}` : "/api/projects",
+        {
+          method: target ? "PUT" : "POST",
+          body: JSON.stringify({
+            model: plain(model.value),
+            expectedRevision: target?.revision,
+          }),
+        },
+      );
+      if (epoch !== workspaceEpoch() || originalId !== model.value.id) return;
+      cloud.value = { id: p.id, revision: p.revision };
+      conflict.value = false;
+      if (generation() === current) dirty.value = false;
+      status.value = dirty.value
+        ? "Saved locally · cloud changes pending"
+        : "Saved to cloud";
+      await persist();
+    } catch (e) {
+      if (epoch !== workspaceEpoch()) return;
+      error.value = (e as Error).message;
+      status.value = "Cloud save failed";
+    } finally {
+      saving = false;
+    }
+  }
+  async function refreshRemote() {
+    if (!cloud.value || !session.value.email || saving) return;
+    try {
+      const id = cloud.value.id;
+      const epoch = workspaceEpoch();
+      const p = await api<ProjectSnapshot>(`/api/projects/${id}`);
+      if (epoch !== workspaceEpoch() || !cloud.value || cloud.value.id !== id)
+        return;
+      if (p.revision !== cloud.value.revision) {
+        if (dirty.value) {
+          conflict.value = true;
+          error.value =
+            "Another client changed this project. Reload the cloud revision or save your changes as a copy.";
+          await persist();
+        } else replace(p.model, { id: p.id, revision: p.revision });
+      }
+    } catch {}
+  }
+
+  function cancelScheduled() {
+    clearTimeout(timer);
+  }
+  function schedule() {
+    cancelScheduled();
+    if (cloud.value && !conflict.value)
+      timer = setTimeout(() => void saveCloud(), 1200);
+  }
+  function start() {
+    clearInterval(polling);
+    polling = setInterval(() => void refreshRemote(), 10000);
+  }
+  function dispose() {
+    cancelScheduled();
+    clearInterval(polling);
+  }
+  return {
+    api,
+    saveCloud,
+    refreshRemote,
+    schedule,
+    cancelScheduled,
+    start,
+    dispose,
+  };
+}

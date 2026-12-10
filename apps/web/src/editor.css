@@ -1,0 +1,239 @@
+.canvas-pane {
+  position: relative;
+}
+.palette-hint {
+  font-size: 12px;
+  color: #5a6875;
+  padding: 0 12px;
+  line-height: 1.5;
+}
+[draggable="true"] {
+  cursor: grab;
+}
+.vue-flow.drop-ready {
+  outline: 3px dashed #367a6b;
+  outline-offset: -8px;
+  background: #edf7f3;
+}
+.relationship-picker {
+  position: absolute;
+  z-index: 10;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
+  overflow: auto;
+  background: white;
+  border: 1px solid #c9d4d0;
+  border-radius: 10px;
+  padding: 16px;
+  box-shadow: 0 12px 40px #172e3526;
+}
+.picker-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.relationship-picker p {
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.relationship-options {
+  display: grid;
+  gap: 6px;
+  margin-top: 12px;
+}
+.relationship-choice {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  white-space: normal;
+  padding: 10px;
+  gap: 4px;
+  height: auto;
+}
+.relationship-choice span {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #566675;
+}
+
+.vue-flow__edge.selected .vue-flow__edgeupdater {
+  /* Keep the generous reconnect hit area without covering relationship markers. */
+  fill: transparent;
+  stroke: none;
+  pointer-events: all;
+  cursor: grab;
+}
+
+.relationship-choice.previewing {
+  border-color: #367a6b;
+  background: #edf5f2;
+}
+.relationship-preview {
+  pointer-events: none;
+}
+
+.relationship-picker .picker-heading {
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  margin: -16px -16px 0;
+  padding: 10px 16px;
+  background: white;
+  border-bottom: 1px solid #e2e8e5;
+}
+@media (max-width: 700px) {
+  .relationship-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .relationship-choice span {
+    display: none;
+  }
+  .relationship-choice {
+    padding: 8px;
+    justify-content: center;
+  }
+  .relationship-choice strong {
+    font-size: 12px;
+  }
+}
+
+.canvas-pane > .vue-flow {
+  min-height: 0;
+}
+
+.inspector .nesting-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.inspector .nesting-toggle input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+}
+
+.group-selection {
+  margin: 12px 0;
+}
+.group-selection > div {
+  max-height: 180px;
+  overflow: auto;
+  padding: 8px 0;
+}
+.group-selection label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+}
+.group-selection input {
+  width: auto;
+  min-height: 0;
+  margin: 0;
+}
+
+.cancel-routing {
+  position: fixed;
+  bottom: 32px;
+  left: 50%;
+  z-index: 90;
+  transform: translateX(-50%);
+  background: #fff;
+}
+
+.diagram-overview {
+  position: absolute;
+  bottom: 40px;
+  right: 16px;
+  width: 180px;
+  height: 110px;
+  background: #fff;
+  border: 1px solid #d5dce2;
+  z-index: 25;
+}
+.diagram-overview rect {
+  cursor: pointer;
+}
+.layout-preview {
+  max-height: 55vh;
+  overflow: auto;
+}
+.layout-preview svg {
+  max-width: 100%;
+  height: auto;
+}
+.canvas-heading {
+  flex-wrap: wrap;
+}
+
+.canvas-heading {
+  height: auto;
+  min-height: 48px;
+  gap: 8px;
+  padding-top: 6px;
+  padding-bottom: 6px;
+  position: relative;
+  z-index: 5;
+}
+.canvas-heading > div:first-child {
+  flex: 1;
+  min-width: 120px;
+}
+@media (max-width: 600px) {
+  .canvas-heading {
+    min-height: 54px;
+  }
+  .canvas-heading .view-label {
+    display: none;
+  }
+  .editor-tools-panel {
+    position: fixed;
+    top: 230px;
+    left: 12px;
+    right: 12px;
+    width: auto;
+    max-height: calc(100dvh - 260px);
+  }
+}
+
+.alignment-guides {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 24;
+}
+
+.diagram-legend {
+  position: absolute;
+  bottom: 40px;
+  left: 62px;
+  z-index: 24;
+  max-height: 160px;
+  max-width: 230px;
+  overflow: auto;
+  background: white;
+  border: 1px solid #d5dce2;
+  padding: 8px;
+  font-size: 12px;
+}
+.diagram-legend button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 12px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+}
+.diagram-legend button span {
+  width: 14px;
+  height: 14px;
+  border: 1px solid #536477;
+  flex-shrink: 0;
+}

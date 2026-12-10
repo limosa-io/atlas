@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<model xmlns="http://www.opengroup.org/xsd/archimate/3.0/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" identifier="sample-customer-service">
+  <name xml:lang="en">Customer service architecture</name>
+  <elements>
+    <element identifier="element-0" xsi:type="BusinessActor">
+      <name xml:lang="en">Customer</name>
+      <documentation xml:lang="en"/>
+    </element>
+    <element identifier="element-1" xsi:type="BusinessService">
+      <name xml:lang="en">Customer support</name>
+      <documentation xml:lang="en"/>
+    </element>
+    <element identifier="element-2" xsi:type="BusinessProcess">
+      <name xml:lang="en">Resolve a request</name>
+      <documentation xml:lang="en"/>
+    </element>
+    <element identifier="element-3" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Customer portal</name>
+      <documentation xml:lang="en"/>
+    </element>
+    <element identifier="element-4" xsi:type="ApplicationService">
+      <name xml:lang="en">Case management</name>
+      <documentation xml:lang="en">Tracks customer requests from intake to resolution.</documentation>
+      <properties>
+        <property propertyDefinitionRef="prop-0">
+          <value>Customer operations</value>
+        </property>
+        <property propertyDefinitionRef="prop-1">
+          <value>Current</value>
+        </property>
+      </properties>
+    </element>
+    <element identifier="element-5" xsi:type="ApplicationComponent">
+      <name xml:lang="en">Service desk</name>
+      <documentation xml:lang="en"/>
+    </element>
+    <element identifier="element-6" xsi:type="Node">
+      <name xml:lang="en">Web platform</name>
+      <documentation xml:lang="en"/>
+    </element>
+    <element identifier="element-7" xsi:type="SystemSoftware">
+      <name xml:lang="en">Application runtime</name>
+      <documentation xml:lang="en"/>
+    </element>
+    <element identifier="element-8" xsi:type="Artifact">
+      <name xml:lang="en">Case records</name>
+      <documentation xml:lang="en"/>
+    </element>
+  </elements>
+  <relationships>
+    <relationship identifier="relationship-0-1" xsi:type="Association" source="element-0" target="element-1"/>
+    <relationship identifier="relationship-1-2" xsi:type="Association" source="element-1" target="element-2"/>
+    <relationship identifier="relationship-3-4" xsi:type="Association" source="element-3" target="element-4"/>
+    <relationship identifier="relationship-4-5" xsi:type="Association" source="element-4" target="element-5"/>
+    <relationship identifier="relationship-6-7" xsi:type="Association" source="element-6" target="element-7"/>
+    <relationship identifier="relationship-7-8" xsi:type="Association" source="element-7" target="element-8"/>
+    <relationship identifier="relationship-1-4" xsi:type="Association" source="element-1" target="element-4"/>
+    <relationship identifier="relationship-4-7" xsi:type="Association" source="element-4" target="element-7"/>
+  </relationships>
+  <propertyDefinitions>
+    <propertyDefinition identifier="prop-0" type="string">
+      <name>Owner</name>
+    </propertyDefinition>
+    <propertyDefinition identifier="prop-1" type="string">
+      <name>Status</name>
+    </propertyDefinition>
+  </propertyDefinitions>
+  <views>
+    <diagrams>
+      <view identifier="view-service" xsi:type="Diagram">
+        <name xml:lang="en">Service landscape</name>
+        <node identifier="node-0" xsi:type="Element" elementRef="element-0" x="80" y="70" w="200" h="84"/>
+        <node identifier="node-1" xsi:type="Element" elementRef="element-1" x="360" y="70" w="200" h="84"/>
+        <node identifier="node-2" xsi:type="Element" elementRef="element-2" x="640" y="70" w="200" h="84"/>
+        <node identifier="node-3" xsi:type="Element" elementRef="element-3" x="80" y="260" w="200" h="84"/>
+        <node identifier="node-4" xsi:type="Element" elementRef="element-4" x="360" y="260" w="200" h="84"/>
+        <node identifier="node-5" xsi:type="Element" elementRef="element-5" x="640" y="260" w="200" h="84"/>
+        <node identifier="node-6" xsi:type="Element" elementRef="element-6" x="80" y="450" w="200" h="84"/>
+        <node identifier="node-7" xsi:type="Element" elementRef="element-7" x="360" y="450" w="200" h="84"/>
+        <node identifier="node-8" xsi:type="Element" elementRef="element-8" x="640" y="450" w="200" h="84"/>
+        <connection identifier="connection-0-1" xsi:type="Relationship" relationshipRef="relationship-0-1" source="node-0" target="node-1"/>
+        <connection identifier="connection-1-2" xsi:type="Relationship" relationshipRef="relationship-1-2" source="node-1" target="node-2"/>
+        <connection identifier="connection-3-4" xsi:type="Relationship" relationshipRef="relationship-3-4" source="node-3" target="node-4"/>
+        <connection identifier="connection-4-5" xsi:type="Relationship" relationshipRef="relationship-4-5" source="node-4" target="node-5"/>
+        <connection identifier="connection-6-7" xsi:type="Relationship" relationshipRef="relationship-6-7" source="node-6" target="node-7"/>
+        <connection identifier="connection-7-8" xsi:type="Relationship" relationshipRef="relationship-7-8" source="node-7" target="node-8"/>
+        <connection identifier="connection-1-4" xsi:type="Relationship" relationshipRef="relationship-1-4" source="node-1" target="node-4"/>
+        <connection identifier="connection-4-7" xsi:type="Relationship" relationshipRef="relationship-4-7" source="node-4" target="node-7"/>
+      </view>
+    </diagrams>
+  </views>
+</model>

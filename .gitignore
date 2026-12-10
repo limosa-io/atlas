@@ -1,0 +1,38 @@
+# Dependencies and generated output
+node_modules/
+dist/
+coverage/
+test-results/
+playwright-report/
+*.log
+*.tsbuildinfo
+
+# Runtime data and credentials
+.env
+.env.*
+!.env.example
+!.env.production.example
+data/
+backups/
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.pem
+*.key
+
+# Local agent state and design review captures
+.agents/
+.codex/
+.aws/
+.impeccable/
+
+# Workstation files
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Python development environments
+.venv/
+__pycache__/

@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "outDir": "dist/server",
+    "rootDir": ".",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext"
+  },
+  "include": [
+    "apps/api/**/*.ts",
+    "packages/core/**/*.ts",
+    "packages/adapters/**/*.ts",
+    "packages/processing/**/*.ts",
+    "scripts/*.ts"
+  ]
+}

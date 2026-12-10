@@ -1,0 +1,31 @@
+{
+  "date": "2026-12-09T21:04:20.035Z",
+  "browser": "Chromium, 1440x960, local development server",
+  "scenario": "Dense grid, two outgoing dependencies per node, labels on every tenth source; single geometry command, includes routing and rendering",
+  "measurements": [
+    {
+      "nodes": 50,
+      "connections": 91,
+      "renderMs": 233,
+      "editAndRoutingMs": 168,
+      "error": null,
+      "renderedNodes": 50
+    },
+    {
+      "nodes": 300,
+      "connections": 581,
+      "renderMs": 1240,
+      "editAndRoutingMs": 626,
+      "error": null,
+      "renderedNodes": 300
+    },
+    {
+      "nodes": 1000,
+      "connections": 1967,
+      "renderMs": 4687,
+      "editAndRoutingMs": 3663,
+      "error": null,
+      "renderedNodes": 1000
+    }
+  ]
+}

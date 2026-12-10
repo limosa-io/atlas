@@ -1,0 +1,428 @@
+import { diagnostics } from "./diagnostics.js";
+import { z } from "zod";
+import {
+  connectionSchema,
+  elementSchema,
+  layers,
+  type Model,
+  modelSchema,
+  occurrenceSchema,
+  relationshipSchema,
+  viewSchema,
+} from "./schemas.js";
+import { absolutePosition } from "./nesting.js";
+import {
+  relationshipDiagnostics,
+  relationshipSignature,
+} from "./relationships.js";
+const id = z.string().min(1);
+export const commandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("renameModel"), name: z.string().min(1) }),
+  z.object({ type: z.literal("putElement"), element: elementSchema }),
+  z.object({
+    type: z.literal("putRelationship"),
+    relationship: relationshipSchema,
+  }),
+  z.object({ type: z.literal("putView"), view: viewSchema }),
+  z.object({
+    type: z.literal("putOccurrence"),
+    viewId: id,
+    node: occurrenceSchema,
+  }),
+  z.object({
+    type: z.literal("putConnection"),
+    viewId: id,
+    connection: connectionSchema,
+  }),
+  z.object({ type: z.literal("removeOccurrence"), viewId: id, id }),
+  z.object({ type: z.literal("removeConnection"), viewId: id, id }),
+  z.object({
+    type: z.literal("deleteElement"),
+    id,
+    confirmed: z.literal(true),
+  }),
+  z.object({ type: z.literal("deleteRelationship"), id }),
+  z.object({ type: z.literal("deleteView"), id }),
+]);
+export type Command = z.infer<typeof commandSchema>;
+export class CommandError extends Error {
+  constructor(
+    public code: string,
+    message: string,
+    public details: unknown = [],
+  ) {
+    super(message);
+  }
+}
+function put<T extends { id: string }>(list: T[], item: T) {
+  const i = list.findIndex((e) => e.id === item.id);
+  if (i < 0) list.push(item);
+  else list[i] = item;
+}
+export function deletionImpact(model: Model, id: string) {
+  const removed = new Set([id]);
+  let count = -1;
+  while (count !== removed.size) {
+    count = removed.size;
+    for (const r of model.relationships)
+      if (removed.has(r.source) || removed.has(r.target)) removed.add(r.id);
+  }
+  return {
+    relationships: model.relationships
+      .filter((r) => removed.has(r.id))
+      .map((r) => r.id),
+    views: model.views
+      .filter(
+        (v) =>
+          v.nodes.some((n) => n.elementId === id) ||
+          v.connections.some((c) => removed.has(c.relationshipId ?? "")),
+      )
+      .map((v) => v.id),
+    connections: model.views
+      .flatMap((v) =>
+        v.connections.filter((c) => removed.has(c.relationshipId ?? "")),
+      )
+      .map((c) => c.id),
+    occurrences: model.views.flatMap((v) =>
+      v.nodes.filter((n) => n.elementId === id).map((n) => n.id),
+    ),
+  };
+}
+export function applyCommands(input: Model, commands: unknown): Model {
+  const batch = z.array(commandSchema).min(1).max(5000).parse(commands);
+  const model = structuredClone(modelSchema.parse(input));
+  const oldErrors = new Set(
+    diagnostics(input)
+      .filter((d) => d.severity === "error")
+      .map((d) => `${d.code}:${d.objectId}`),
+  );
+  for (const c of batch) {
+    const view =
+      "viewId" in c ? model.views.find((v) => v.id === c.viewId) : undefined;
+    if ("viewId" in c && !view)
+      throw new CommandError("missing-view", "View does not exist.");
+    switch (c.type) {
+      case "renameModel":
+        model.name = c.name;
+        break;
+      case "putElement":
+        if (
+          !Object.values(layers)
+            .flat()
+            .includes(c.element.type as any) &&
+          input.elements.find((e) => e.id === c.element.id)?.type !==
+            c.element.type
+        )
+          throw new CommandError(
+            "unsupported-concept",
+            "Choose a supported ArchiMate concept type. Unknown imported concepts may be preserved but not created.",
+          );
+        put(model.elements, c.element);
+        break;
+      case "putRelationship": {
+        put(model.relationships, c.relationship);
+        break;
+      }
+      case "putView":
+        put(model.views, c.view);
+        break;
+      case "putOccurrence":
+        put(view!.nodes, c.node);
+        break;
+      case "putConnection":
+        put(view!.connections, c.connection);
+        break;
+      case "removeConnection":
+        view!.connections = view!.connections.filter(
+          (connection) => connection.id !== c.id,
+        );
+        break;
+      case "removeOccurrence": {
+        const ids = new Set([c.id]);
+        let count = 0;
+        while (count !== ids.size) {
+          count = ids.size;
+          for (const n of view!.nodes)
+            if (n.parentId && ids.has(n.parentId)) ids.add(n.id);
+        }
+        for (const connection of view!.connections)
+          for (const point of connection.routing?.points ?? []) {
+            if (point.frameId && ids.has(point.frameId)) {
+              const origin = absolutePosition(view!, point.frameId);
+              point.x += origin.x;
+              point.y += origin.y;
+              delete point.frameId;
+            }
+          }
+        view!.nodes = view!.nodes.filter((n) => !ids.has(n.id));
+        view!.connections = view!.connections.filter(
+          (e) => !ids.has(e.source) && !ids.has(e.target),
+        );
+        break;
+      }
+      case "deleteElement": {
+        const impact = deletionImpact(model, c.id);
+        model.elements = model.elements.filter((e) => e.id !== c.id);
+        model.relationships = model.relationships.filter(
+          (r) => !impact.relationships.includes(r.id),
+        );
+        for (const v of model.views) {
+          const removed = new Set(
+            v.nodes.filter((n) => n.elementId === c.id).map((n) => n.id),
+          );
+          const positions = new Map(
+            v.nodes.map((n) => [n.id, absolutePosition(v, n.id)]),
+          );
+          v.nodes = v.nodes
+            .filter((n) => !removed.has(n.id))
+            .map((n) =>
+              removed.has(n.parentId ?? "")
+                ? {
+                    ...n,
+                    ...positions.get(n.id)!,
+                    parentId: undefined,
+                    nestingRelationshipId: undefined,
+                  }
+                : n,
+            );
+          v.connections = v.connections.filter(
+            (e) =>
+              !removed.has(e.source) &&
+              !removed.has(e.target) &&
+              !impact.relationships.includes(e.relationshipId ?? ""),
+          );
+        }
+        break;
+      }
+      case "deleteRelationship": {
+        const removed = new Set([c.id]);
+        let count = -1;
+        while (count !== removed.size) {
+          count = removed.size;
+          for (const r of model.relationships)
+            if (removed.has(r.source) || removed.has(r.target))
+              removed.add(r.id);
+        }
+        model.relationships = model.relationships.filter(
+          (r) => !removed.has(r.id),
+        );
+        for (const v of model.views) {
+          v.connections = v.connections.filter(
+            (e) => !removed.has(e.relationshipId ?? ""),
+          );
+          for (const n of v.nodes)
+            if (removed.has(n.nestingRelationshipId ?? ""))
+              n.nestingRelationshipId = undefined;
+        }
+        break;
+      }
+      case "deleteView":
+        if (model.views.length === 1)
+          throw new CommandError("last-view", "Keep at least one view.");
+        model.views = model.views.filter((v) => v.id !== c.id);
+        break;
+    }
+  }
+  if (
+    batch.some((c) =>
+      [
+        "removeConnection",
+        "removeOccurrence",
+        "deleteElement",
+        "deleteRelationship",
+      ].includes(c.type),
+    )
+  ) {
+    for (const v of model.views) {
+      const prior = input.views.find((x) => x.id === v.id);
+      if (!prior) continue;
+      const removed = new Set(
+        prior.connections
+          .filter((c) => !v.connections.some((x) => x.id === c.id))
+          .map((c) => c.id),
+      );
+      let count = -1;
+      while (count !== removed.size) {
+        count = removed.size;
+        for (const c of v.connections)
+          if (removed.has(c.source) || removed.has(c.target)) removed.add(c.id);
+      }
+      v.connections = v.connections.filter((c) => !removed.has(c.id));
+    }
+  }
+  for (const oldView of input.views)
+    for (const old of oldView.nodes) {
+      const next = model.views
+        .find((v) => v.id === oldView.id)
+        ?.nodes.find((n) => n.id === old.id);
+      if (
+        old.locked &&
+        next?.locked &&
+        ["x", "y", "width", "height", "parentId"].some(
+          (k) => old[k] !== next[k],
+        )
+      )
+        throw new CommandError(
+          "locked-geometry",
+          "Unlock this object before changing its geometry.",
+        );
+    }
+  const stable = (value: unknown) =>
+    JSON.stringify(value, (_, v) =>
+      v && typeof v === "object" && !Array.isArray(v)
+        ? Object.fromEntries(
+            Object.entries(v).sort(([a], [b]) => a.localeCompare(b)),
+          )
+        : v,
+    );
+  // View-space pins travel with both endpoints when a subtree/selection translates.
+  for (const v of model.views) {
+    const old = input.views.find((x) => x.id === v.id);
+    if (!old) continue;
+    for (const c of v.connections) {
+      const previous = old.connections.find((x) => x.id === c.id);
+      if (!previous || stable(c.routing) !== stable(previous.routing)) continue;
+      const a = absolutePosition(old, c.source),
+        b = absolutePosition(v, c.source);
+      const x = absolutePosition(old, c.target),
+        y = absolutePosition(v, c.target);
+      const dx = b.x - a.x,
+        dy = b.y - a.y;
+      if ((dx || dy) && dx === y.x - x.x && dy === y.y - x.y) {
+        c.bendpoints = c.bendpoints.map((p) => ({ x: p.x + dx, y: p.y + dy }));
+        if (c.routing) {
+          c.routing.points = c.routing.points.map((p) =>
+            p.frameId ? p : { ...p, x: p.x + dx, y: p.y + dy },
+          );
+          c.routing.resolved = c.routing.resolved?.map((p) => ({
+            x: p.x + dx,
+            y: p.y + dy,
+          }));
+          c.routing.signature = undefined;
+        }
+      }
+    }
+  }
+  const priorRules = new Set(
+    relationshipDiagnostics(input).map(
+      (d) =>
+        `${d.code}:${d.objectId}:${relationshipSignature(input, d.objectId)}`,
+    ),
+  );
+  const ruleErrors = relationshipDiagnostics(model).filter(
+    (d) =>
+      !priorRules.has(
+        `${d.code}:${d.objectId}:${relationshipSignature(model, d.objectId)}`,
+      ),
+  );
+  if (ruleErrors.length)
+    throw new CommandError(
+      "invalid-relationship",
+      ruleErrors[0].message,
+      ruleErrors,
+    );
+  const errors = diagnostics(model).filter(
+    (d) => d.severity === "error" && !oldErrors.has(`${d.code}:${d.objectId}`),
+  );
+  if (errors.length)
+    throw new CommandError(
+      "invalid-model",
+      "Changes would create invalid references.",
+      errors,
+    );
+  return model;
+}
+/** Reconnect a model relationship and reconcile all its visual occurrences atomically. */
+export function reconnectRelationship(
+  model: Model,
+  relationshipId: string,
+  source: string,
+  target: string,
+): Command[] {
+  const relationship = model.relationships.find((r) => r.id === relationshipId);
+  if (!relationship)
+    throw new CommandError(
+      "missing-relationship",
+      "Relationship does not exist.",
+    );
+  const commands: Command[] = [
+    {
+      type: "putRelationship",
+      relationship: { ...structuredClone(relationship), source, target },
+    },
+  ];
+  for (const view of model.views) {
+    if (!view.connections.some((c) => c.relationshipId === relationshipId))
+      continue;
+    const connections = view.connections.flatMap((c) => {
+      if (c.relationshipId !== relationshipId) return [c];
+      const occurrence = (concept: string, current: string) => {
+        const candidates = [
+          ...view.nodes.filter((n) => n.elementId === concept),
+          ...view.connections.filter((e) => e.relationshipId === concept),
+        ];
+        const original = candidates.find((n) => n.id === current);
+        if (original) return original;
+        if (candidates.length > 1)
+          throw new CommandError(
+            "ambiguous-occurrence",
+            "Choose endpoints in this view explicitly; the model concept has multiple occurrences.",
+          );
+        return candidates[0];
+      };
+      const a = occurrence(source, c.source),
+        b = occurrence(target, c.target);
+      return a && b
+        ? [
+            {
+              ...c,
+              source: a.id,
+              target: b.id,
+              sourceKind: view.nodes.some((n) => n.id === a.id)
+                ? ("node" as const)
+                : ("connection" as const),
+              targetKind: view.nodes.some((n) => n.id === b.id)
+                ? ("node" as const)
+                : ("connection" as const),
+              bendpoints: [],
+              routing: c.routing
+                ? {
+                    ...c.routing,
+                    source: a.id === c.source ? c.routing.source : undefined,
+                    target: b.id === c.target ? c.routing.target : undefined,
+                    resolved: undefined,
+                    signature: undefined,
+                  }
+                : undefined,
+            },
+          ]
+        : [];
+    });
+    const removed = new Set(
+      view.connections
+        .filter((c) => !connections.some((e) => e.id === c.id))
+        .map((c) => c.id),
+    );
+    let count = -1;
+    while (count !== removed.size) {
+      count = removed.size;
+      for (const c of connections)
+        if (removed.has(c.source) || removed.has(c.target)) removed.add(c.id);
+    }
+    commands.push({
+      type: "putView",
+      view: {
+        ...structuredClone(view),
+        nodes: view.nodes.map((n) =>
+          n.nestingRelationshipId === relationshipId &&
+          (n.elementId !== target ||
+            view.nodes.find((p) => p.id === n.parentId)?.elementId !== source)
+            ? { ...n, nestingRelationshipId: undefined }
+            : structuredClone(n),
+        ),
+        connections: connections.filter((c) => !removed.has(c.id)),
+      },
+    });
+  }
+  return commands;
+}

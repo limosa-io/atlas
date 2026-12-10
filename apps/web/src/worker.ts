@@ -1,0 +1,26 @@
+import ELK from "elkjs/lib/elk-api.js";
+import ElkWorker from "elkjs/lib/elk-worker.min.js?worker";
+import {
+  processOperation,
+  type ProcessingRequest,
+} from "../../../packages/processing/src/index.js";
+
+// ELK needs a real Vite-managed worker when called inside another worker.
+let layoutEngine: InstanceType<typeof ELK> | undefined;
+self.onmessage = async ({
+  data,
+}: MessageEvent<ProcessingRequest & { id: number }>) => {
+  try {
+    const result = await processOperation(data, {
+      layoutEngine: () =>
+        (layoutEngine ??= new ELK({ workerFactory: () => new ElkWorker() })),
+      importValidation: {
+        success: "Exchange XML passed the pinned XSD validation.",
+        failurePrefix: "Exchange XSD validation: ",
+      },
+    });
+    self.postMessage({ id: data.id, result });
+  } catch (error) {
+    self.postMessage({ id: data.id, error: (error as Error).message });
+  }
+};
