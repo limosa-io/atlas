@@ -3,7 +3,7 @@
 }
 .palette-hint {
   font-size: 12px;
-  color: #5a6875;
+  color: var(--muted);
   padding: 0 12px;
   line-height: 1.5;
 }
@@ -11,9 +11,9 @@
   cursor: grab;
 }
 .vue-flow.drop-ready {
-  outline: 3px dashed #367a6b;
+  outline: 3px dashed var(--accent);
   outline-offset: -8px;
-  background: #edf7f3;
+  background: var(--active);
 }
 .relationship-picker {
   position: absolute;
@@ -21,8 +21,8 @@
   box-sizing: border-box;
   overscroll-behavior: contain;
   overflow: auto;
-  background: white;
-  border: 1px solid #c9d4d0;
+  background: var(--panel);
+  border: 1px solid var(--border);
   border-radius: 10px;
   padding: 16px;
   box-shadow: 0 12px 40px #172e3526;
@@ -56,7 +56,7 @@
 .relationship-choice span {
   font-size: 12px;
   line-height: 1.4;
-  color: #566675;
+  color: var(--muted);
 }
 
 .vue-flow__edge.selected .vue-flow__edgeupdater {
@@ -68,8 +68,8 @@
 }
 
 .relationship-choice.previewing {
-  border-color: #367a6b;
-  background: #edf5f2;
+  border-color: var(--accent);
+  background: var(--active);
 }
 .relationship-preview {
   pointer-events: none;
@@ -81,8 +81,8 @@
   z-index: 1;
   margin: -16px -16px 0;
   padding: 10px 16px;
-  background: white;
-  border-bottom: 1px solid #e2e8e5;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
 }
 @media (max-width: 700px) {
   .relationship-options {
@@ -141,7 +141,7 @@
   left: 50%;
   z-index: 90;
   transform: translateX(-50%);
-  background: #fff;
+  background: var(--panel);
 }
 
 .diagram-overview {
@@ -150,8 +150,8 @@
   right: 16px;
   width: 180px;
   height: 110px;
-  background: #fff;
-  border: 1px solid #d5dce2;
+  background: var(--panel);
+  border: 1px solid var(--border);
   z-index: 25;
 }
 .diagram-overview rect {
@@ -216,8 +216,8 @@
   max-height: 160px;
   max-width: 230px;
   overflow: auto;
-  background: white;
-  border: 1px solid #d5dce2;
+  background: var(--panel);
+  border: 1px solid var(--border);
   padding: 8px;
   font-size: 12px;
 }
@@ -234,6 +234,43 @@
 .diagram-legend button span {
   width: 14px;
   height: 14px;
-  border: 1px solid #536477;
+  border: 1px solid var(--muted);
   flex-shrink: 0;
 }
+
+.dialog.analysis-dialog {
+  width: min(1050px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
+}
+.modeling-form label,
+.dependency-explorer label,
+.modeling-assistance label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-block: 12px;
+  min-width: 0;
+}
+.modeling-form select,
+.modeling-form input,
+.dependency-explorer select,
+.dependency-explorer input,
+.modeling-assistance select {
+  width: 100%;
+  min-width: 0;
+}
+.viewpoint-guide p,
+.concept-help p {
+  line-height: 1.5;
+}
+.viewpoint-guide dd {
+  margin: 4px 0 12px;
+}
+.modeling-assistance {
+  margin-top: 28px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.dialog.connect-dialog { padding: 0; width: min(880px, calc(100vw - 24px)); max-width: calc(100vw - 24px); }
+.connect-dialog > .dialog-close { z-index: 2; }

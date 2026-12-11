@@ -10,13 +10,79 @@ const props = defineProps<{
 const { email, projects, grants, consent, consentProjects } = toRefs(
   props.workspace,
 );
-const { signIn, openCloud } = props.workspace;
+const {
+  signIn,
+  openCloud,
+  sendSignInLink,
+  continueAuthorization,
+  cancelAuthorization,
+  authorizeSelected,
+} = props.workspace;
 const modal = defineModel<string>("modal", { required: true });
 const notice = defineModel<string>("notice", { required: true });
-const location = window.location;
 const store = useEditor();
 </script>
 <template>
+  <template v-if="modal === 'oauth-login'">
+    <h2>Sign in to connect{{ consent ? " " + consent.clientName : "" }}</h2>
+    <p>
+      Choose an account to continue. You will review project access before
+      connecting this assistant.
+    </p>
+    <p v-if="store.session.email">Signed in as {{ store.session.email }}</p>
+    <button
+      v-if="store.session.email"
+      class="primary"
+      :disabled="!consent || workspace.authorizing"
+      @click="continueAuthorization"
+    >
+      Continue as {{ store.session.email }}
+    </button>
+    <div class="provider-buttons">
+      <button
+        :disabled="!consent || workspace.authorizing"
+        @click="signIn('microsoft')"
+      >
+        Continue with Microsoft
+      </button>
+      <button
+        :disabled="!consent || workspace.authorizing"
+        @click="signIn('google')"
+      >
+        Continue with Google
+      </button>
+      <button
+        :disabled="!consent || workspace.authorizing"
+        @click="signIn('github')"
+      >
+        Continue with GitHub
+      </button>
+    </div>
+    <form @submit.prevent="sendSignInLink">
+      <label
+        >Email address<input
+          v-model="email"
+          type="email"
+          required
+          autocomplete="email"
+          :disabled="!consent || workspace.authorizing"
+      /></label>
+      <button type="submit" :disabled="!consent || workspace.authorizing">
+        Email a sign-in link
+      </button>
+    </form>
+    <p v-if="workspace.loginMessage" role="status">
+      {{ workspace.loginMessage }}
+    </p>
+    <button
+      class="authorization-cancel"
+      :disabled="workspace.authorizing"
+      @click="cancelAuthorization"
+    >
+      Cancel sign-in
+    </button>
+  </template>
+
   <template v-if="modal === 'cloud'"
     ><h2>
       {{ store.session.email ? "Cloud projects" : "Sign in for cloud storage" }}
@@ -37,21 +103,14 @@ const store = useEditor();
           href="/api/auth/google"
           @click.prevent="signIn('google')"
           >Continue with Google</a
+        ><a
+          class="button"
+          href="/api/auth/github"
+          @click.prevent="signIn('github')"
+          >Continue with GitHub</a
         >
       </div>
-      <form
-        @submit.prevent="
-          safely(async () => {
-            notice = (
-              await store.api<{ message: string }>('/api/auth/magic', {
-                method: 'POST',
-                body: JSON.stringify({ email }),
-              })
-            ).message;
-            modal = '';
-          })
-        "
-      >
+      <form @submit.prevent="sendSignInLink">
         <label
           >Email address<input
             v-model="email"
@@ -59,7 +118,11 @@ const store = useEditor();
             required
             autocomplete="email" /></label
         ><button type="submit" class="primary">Email a sign-in link</button>
-      </form></template
+      </form>
+      <p v-if="workspace.loginMessage" role="status">
+        {{ workspace.loginMessage }}
+      </p>
+      <button @click="modal = ''">Cancel sign-in</button></template
     ><template v-else
       ><p>Signed in as {{ store.session.email }}</p>
       <button
@@ -105,6 +168,10 @@ const store = useEditor();
           href="/api/auth/microsoft?link=true"
           @click.prevent="signIn('microsoft', true)"
           >Link Microsoft</a
+        ><a
+          href="/api/auth/github?link=true"
+          @click.prevent="signIn('github', true)"
+          >Link GitHub</a
         >
       </div>
       <button
@@ -166,25 +233,40 @@ const store = useEditor();
       ><input type="checkbox" :value="p.id" v-model="consentProjects" />{{
         p.name
       }}</label
-    ><button
-      class="primary"
-      @click="
-        safely(async () => {
-          const r = await store.api<{ redirect: string }>(
-            '/api/oauth/consent',
-            {
-              method: 'POST',
-              body: JSON.stringify({
-                request: consent!.request,
-                projects: consentProjects,
-              }),
-            },
-          );
-          location.assign(r.redirect);
-        })
-      "
     >
-      Authorize selected access
-    </button></template
+    <p v-if="!consent.projects.length">
+      No cloud projects are available. Cancel to save a project to the cloud
+      first.
+      <span v-if="consent.scope.split(' ').includes('projects:create')"
+        >You can also authorize this assistant to create new projects.</span
+      >
+    </p>
+    <div class="authorization-actions">
+      <button
+        class="primary"
+        :disabled="workspace.authorizing"
+        @click="authorizeSelected"
+      >
+        Authorize selected access
+      </button>
+      <button :disabled="workspace.authorizing" @click="modal = 'oauth-login'">
+        Choose another account
+      </button>
+      <button :disabled="workspace.authorizing" @click="cancelAuthorization">
+        Cancel connection
+      </button>
+    </div></template
   >
 </template>
+
+<style scoped>
+.authorization-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.authorization-cancel {
+  margin-top: 12px;
+}
+</style>

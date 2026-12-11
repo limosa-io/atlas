@@ -199,6 +199,10 @@ export function useCanvasEdits(
       },
     ]);
   }
+  function setLabelPosition(id: string, label: Routing["label"]) {
+    const c = store.view.connections.find((c) => c.id === id);
+    if (c) setRouting(id, { ...routeIntent(c), label });
+  }
   function editRoute(
     id: string,
     event:
@@ -270,6 +274,7 @@ export function useCanvasEdits(
     movePort,
     addPort,
     setRouting,
+    setLabelPosition,
     editRoute,
     rerouteView,
   };

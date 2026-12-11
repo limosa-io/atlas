@@ -1,0 +1,67 @@
+name: atlas
+services:
+  app:
+    image: ${ATLAS_IMAGE:?Set ATLAS_IMAGE to the release image tag or digest}
+    restart: unless-stopped
+    env_file: ../../.env.production
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DATABASE_PATH: /data/archimate.sqlite
+      TRUST_PROXY_HOPS: 1
+      MODEL_WORKERS: ${MODEL_WORKERS:-2}
+      MODEL_QUEUE_LIMIT: ${MODEL_QUEUE_LIMIT:-2}
+      BODY_LIMIT: ${APP_BODY_LIMIT:-25000000}
+      NODE_OPTIONS: --max-old-space-size=${APP_HEAP_MB:-768}
+    volumes:
+      - atlas-data:/data
+      - /var/backups/atlas:/backups
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: ${APP_MEMORY:-1400m}
+    pids_limit: 128
+    stop_grace_period: 40s
+    healthcheck:
+      test: [CMD, node, -e, "fetch('http://127.0.0.1:3001/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+  caddy:
+    image: caddy:2.10.2-alpine
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: ${PUBLIC_URL:?Set PUBLIC_URL to the HTTPS origin}
+      GOMEMLIMIT: 90MiB
+      GOMAXPROCS: ${CADDY_CPUS:-2}
+    ports:
+      - '80:80'
+      - '443:443'
+      - '443:443/udp'
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - /opt/atlas/public:/srv:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 128m
+    logging:
+      driver: local
+      options:
+        max-size: 10m
+        max-file: '3'
+volumes:
+  atlas-data:
+  caddy-data:
+  caddy-config:

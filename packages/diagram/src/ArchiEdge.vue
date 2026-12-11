@@ -9,10 +9,13 @@ import {
   type Position,
 } from "@vue-flow/core";
 import { edgeNotation } from "./edge-notation.js";
+import { bridgePath, crossingGapRadius, routeBounds } from "./crossings.js";
+import RelationshipLabel from "./RelationshipLabel.vue";
+import EndpointControls from "./EndpointControls.vue";
 import RouteControls from "./RouteControls.vue";
-import { svgPath, pathLabel } from "../../core/src/routing-geometry.js";
+import { pathLabel } from "../../core/src/routing-geometry.js";
 import type { Point } from "../../core/src/model.js";
-const emit = defineEmits(["route-edit"]);
+const emit = defineEmits(["route-edit", "endpoint-move", "label-change"]);
 const { screenToFlowCoordinate } = useVueFlow();
 function insertPoint(event: MouseEvent) {
   if (!props.data?.canEdit) return;
@@ -56,44 +59,22 @@ const props = defineProps<{
   selected?: boolean;
   data?: any;
 }>();
-const endpointHandles = computed(() => [
-  {
-    x:
-      props.sourceX +
-      (props.sourcePosition === "left"
-        ? -10
-        : props.sourcePosition === "right"
-          ? 10
-          : 0),
-    y:
-      props.sourceY +
-      (props.sourcePosition === "top"
-        ? -10
-        : props.sourcePosition === "bottom"
-          ? 10
-          : 0),
-  },
-  {
-    x:
-      props.targetX +
-      (props.targetPosition === "left"
-        ? -10
-        : props.targetPosition === "right"
-          ? 10
-          : 0),
-    y:
-      props.targetY +
-      (props.targetPosition === "top"
-        ? -10
-        : props.targetPosition === "bottom"
-          ? 10
-          : 0),
-  },
-]);
+const endpointHandles = computed(() => {
+  const points = props.data?.routing?.resolved;
+  return points?.length
+    ? [points[0], points.at(-1)]
+    : [
+        { x: props.sourceX, y: props.sourceY },
+        { x: props.targetX, y: props.targetY },
+      ];
+});
 const previewIssue = computed(() =>
   preview.value ? props.data?.routeIssue?.(preview.value) : undefined,
 );
-const routed = computed(() => preview.value ?? props.data?.routing?.resolved);
+const routed = computed(
+  () =>
+    preview.value ?? props.data?.routing?.resolved ?? props.data?.displayPoints,
+);
 const labelPosition = computed(() =>
   !preview.value && props.data?.labelPosition
     ? props.data.labelPosition
@@ -104,9 +85,13 @@ const labelPosition = computed(() =>
           y: (props.sourceY + props.targetY) / 2,
         },
 );
+const gapBounds = computed(() => routeBounds(routed.value ?? []));
+const gaps = computed(() =>
+  preview.value ? [] : (props.data?.crossingGaps ?? []),
+);
 const path = computed(() =>
   routed.value?.length
-    ? svgPath(routed.value)
+    ? bridgePath(routed.value, preview.value ? [] : props.data?.crossingBridges)
     : props.data?.bendpoints?.length
       ? `M${props.sourceX},${props.sourceY} ${props.data.bendpoints.map((p: any) => `L${p.x},${p.y}`).join(" ")} L${props.targetX},${props.targetY}`
       : getSmoothStepPath(props)[0],
@@ -123,8 +108,24 @@ const endArrow = computed(() => notation.value.end);
 const startArrow = computed(() => notation.value.start);
 </script>
 <template>
-  <defs
-    ><marker
+  <defs>
+    <mask
+      v-if="gaps.length"
+      :id="`${id}-crossings`"
+      maskUnits="userSpaceOnUse"
+      v-bind="gapBounds"
+    >
+      <rect v-bind="gapBounds" fill="white" />
+      <circle
+        v-for="(gap, index) in gaps"
+        :key="index"
+        :cx="gap.x"
+        :cy="gap.y"
+        :r="crossingGapRadius"
+        fill="black"
+      />
+    </mask>
+    <marker
       :id="`${id}-end`"
       viewBox="0 0 12 12"
       refX="11"
@@ -136,15 +137,15 @@ const startArrow = computed(() => notation.value.start);
         v-if="['Realization', 'Specialization'].includes(data?.concept)"
         d="M1 1L11 6L1 11Z"
         fill="white"
-        stroke="#536477" /><path
+        stroke="var(--diagram-line, #536477)" /><path
         v-else-if="['Assignment', 'Triggering', 'Flow'].includes(data?.concept)"
         d="M1 1L11 6L1 11Z"
-        fill="#536477"
-        stroke="#536477" /><path
+        fill="var(--diagram-line, #536477)"
+        stroke="var(--diagram-line, #536477)" /><path
         v-else
         d="M2 2L10 6L2 10"
         fill="none"
-        stroke="#536477" /></marker
+        stroke="var(--diagram-line, #536477)" /></marker
     ><marker
       :id="`${id}-start`"
       viewBox="0 0 14 12"
@@ -156,28 +157,33 @@ const startArrow = computed(() => notation.value.start);
       ><path
         v-if="['Composition', 'Aggregation'].includes(data?.concept)"
         d="M1 6L7 1L13 6L7 11Z"
-        :fill="data?.concept === 'Composition' ? '#536477' : 'white'"
-        stroke="#536477" /><circle
+        :fill="
+          data?.concept === 'Composition'
+            ? 'var(--diagram-line, #536477)'
+            : 'white'
+        "
+        stroke="var(--diagram-line, #536477)" /><circle
         v-else-if="data?.concept === 'Assignment'"
         cx="5"
         cy="6"
         r="3"
-        fill="#536477" /><path
+        fill="var(--diagram-line, #536477)" /><path
         v-else
         d="M10 2L2 6L10 10"
         fill="none"
-        stroke="#536477" /></marker></defs
+        stroke="var(--diagram-line, #536477)" /></marker></defs
   ><g @dblclick="insertPoint"
     ><BaseEdge
       :id="id"
       :path="path"
+      :mask="gaps.length ? `url(#${id}-crossings)` : undefined"
       :style="{
         stroke:
           previewIssue || data?.routing?.status === 'conflict'
             ? '#a73535'
             : selected
-              ? '#245c52'
-              : '#536477',
+              ? 'var(--accent, #245c52)'
+              : 'var(--diagram-line, #536477)',
         strokeWidth: selected ? 2.5 : 1.4,
         strokeDasharray: dashed,
       }"
@@ -189,14 +195,20 @@ const startArrow = computed(() => notation.value.start);
           : undefined
       " /></g
   ><EdgeLabelRenderer v-if="data?.label"
-    ><span
-      class="edge-label"
-      :style="{
-        transform: `translate(-50%, -50%) translate(${labelPosition.x}px,${labelPosition.y}px)`,
-      }"
-      >{{ data.label }}</span
-    ></EdgeLabelRenderer
-  >
+    ><RelationshipLabel
+      :text="data.label"
+      :position="labelPosition"
+      :points="
+        routed ?? [
+          { x: sourceX, y: sourceY },
+          { x: targetX, y: targetY },
+        ]
+      "
+      :label="data.routing?.label"
+      :editable="!!data.canEdit"
+      @change="emit('label-change', $event)"
+    />
+  </EdgeLabelRenderer>
   <EdgeLabelRenderer v-if="previewIssue">
     <span
       class="edge-label route-feedback"
@@ -207,6 +219,11 @@ const startArrow = computed(() => notation.value.start);
       >{{ previewIssue }} Release to cancel this move.</span
     >
   </EdgeLabelRenderer>
+  <EndpointControls
+    v-if="selected && data?.canEdit && routed?.length"
+    :points="data.routing.resolved"
+    @move="emit('endpoint-move', $event)"
+  />
   <RouteControls
     v-if="selected && data?.canEdit && routed?.length"
     :points="data.routing.resolved"
@@ -226,10 +243,10 @@ const startArrow = computed(() => notation.value.start);
 }
 .edge-label {
   position: absolute;
-  background: #fff;
+  background: var(--panel, #fff);
   padding: 3px 6px;
   font-size: 11px;
-  color: #243443;
+  color: var(--ink, #243443);
   border-radius: 3px;
   pointer-events: none;
 }

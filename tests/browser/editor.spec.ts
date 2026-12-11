@@ -1,5 +1,15 @@
 import { test, expect } from "@playwright/test";
 import path from "node:path";
+// These scenarios verify the download fallback; native pickers have dedicated coverage.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", {
+      value: undefined,
+      configurable: true,
+    });
+  });
+});
+
 test("auto layout moves nodes and supports undo and repeated layouts", async ({
   page,
 }) => {
@@ -132,7 +142,7 @@ test("embedded MCP App negotiates with a host and sends revision-checked edits",
 }) => {
   const { readFileSync } = await import("node:fs");
   const { sampleModel } = await import("../../packages/core/src/sample.js");
-  const project = { id: "cloud-project", revision: 4, model: sampleModel() };
+  const project = { id: "cloud-project", revision: 4, model: sampleModel(), permissions: { canWrite: true } };
   await page.route("**/mcp-test-app", (route) =>
     route.fulfill({
       contentType: "text/html",
@@ -258,7 +268,7 @@ test("unconfigured sign-in reports an error without leaving the local model", as
   await expect(page.locator(".archi-node")).toHaveCount(9);
 });
 
-test("connection picker limits types and waits for an explicit choice", async ({
+test("connection picker changes the default Association type", async ({
   page,
 }, info) => {
   await page.goto("/");
@@ -288,7 +298,7 @@ test("connection picker limits types and waits for an explicit choice", async ({
   await expect(picker).toHaveCount(0);
   await expect(page.locator(".vue-flow__edge")).toHaveCount(before + 1);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
-  await expect(page.locator(".vue-flow__edge")).toHaveCount(before);
+  await expect(page.locator(".vue-flow__edge")).toHaveCount(before + 1);
 });
 test("palette and model elements drop at the pointer without duplicating reused elements", async ({
   page,
@@ -340,7 +350,7 @@ test("palette and model elements drop at the pointer without duplicating reused 
   ).toHaveCount(1);
 });
 
-test("dragging a connection handle opens supported choices and Escape cancels", async ({
+test("dragging a connection handle defaults to Association on Escape", async ({
   page,
 }, info) => {
   test.skip(
@@ -365,7 +375,12 @@ test("dragging a connection handle opens supported choices and Escape cancels", 
   await expect(
     page.getByRole("region", { name: "Choose relationship" }),
   ).toHaveCount(0);
-  await expect(page.locator(".vue-flow__edge")).toHaveCount(8);
+  await expect(page.locator(".vue-flow__edge")).toHaveCount(9);
+  await expect(
+    page.getByText("Saved on this device", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".vue-flow__edge")).toHaveCount(9);
   await page.getByRole("button", { name: "Add elements", exact: true }).click();
   await page.getByRole("button", { name: "Note", exact: true }).click();
   await expect(page.locator(".archi-node.note .vue-flow__handle")).toHaveCount(
@@ -397,7 +412,12 @@ test("dropping a connector on a box opens relationship choices", async ({
   await expect(
     page.getByRole("region", { name: "Choose relationship" }),
   ).toHaveCount(0);
-  await expect(page.locator(".vue-flow__edge")).toHaveCount(8);
+  await expect(page.locator(".vue-flow__edge")).toHaveCount(9);
+  await expect(
+    page.getByText("Saved on this device", { exact: true }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.locator(".vue-flow__edge")).toHaveCount(9);
   await page.getByRole("button", { name: "Add elements", exact: true }).click();
   await page.getByRole("button", { name: "Note", exact: true }).click();
   await expect(page.locator(".archi-node.note .vue-flow__handle")).toHaveCount(
@@ -425,16 +445,16 @@ test("reconnects either endpoint and reports unsupported drops without changing 
     .click();
   const edge = page.locator(".vue-flow__edge").last();
   await edge.dispatchEvent("click");
-  await expect(edge.locator(".vue-flow__edgeupdater-target")).toBeVisible();
-  await edge
-    .locator(".vue-flow__edgeupdater-target")
+  await expect(page.getByRole("button", { name: "Move target connection point", exact: true })).toBeVisible();
+  await page
+    .getByRole("button", { name: "Move target connection point", exact: true })
     .dragTo(node("Customer support"));
   await edge.dispatchEvent("click");
   await expect(
     page.getByRole("combobox", { name: "Target element", exact: true }),
   ).toHaveValue("element-1");
-  await edge
-    .locator(".vue-flow__edgeupdater-source")
+  await page
+    .getByRole("button", { name: "Move source connection point", exact: true })
     .dragTo(
       node("Service desk").locator(
         '.vue-flow__handle[data-handleid="source:right"]',
@@ -444,13 +464,9 @@ test("reconnects either endpoint and reports unsupported drops without changing 
     page.getByRole("combobox", { name: "Source element", exact: true }),
   ).toHaveValue("element-5");
   await page.screenshot({ path: ".impeccable/review/reconnect-desktop.png" });
-  await edge
-    .locator(".vue-flow__edgeupdater-target")
-    .dragTo(
-      node("Case records").locator(
-        '.vue-flow__handle[data-handleid="target:left"]',
-      ),
-    );
+  await page
+    .getByRole("button", { name: "Move target connection point", exact: true })
+    .dragTo(node("Case records"));
   await expect(page.getByRole("alert")).toContainText(
     "Cannot reconnect: Serving is not supported",
   );
@@ -524,7 +540,7 @@ test("type picker follows the connector and previews hovered or focused types wi
   });
   await page.keyboard.press("Escape");
   await expect(preview).toHaveCount(0);
-  await expect(page.locator(".vue-flow__edge")).toHaveCount(8);
+  await expect(page.locator(".vue-flow__edge")).toHaveCount(9);
 });
 
 test("type picker avoids the rendered connector and both endpoints, including reverse direction", async ({
@@ -722,4 +738,73 @@ test("dragging into a container offers nesting, and moving the container carries
   const after = await node("Service desk").boundingBox();
   expect(after!.x - before!.x).toBeGreaterThan(20);
   expect(after!.y - before!.y).toBeGreaterThan(20);
+});
+
+test("layout strategies can be selected and undone", async ({ page }, info) => {
+  await page.goto("/");
+  const nodes = page.locator(".vue-flow__node");
+  await expect(nodes).toHaveCount(9);
+  const positions = () =>
+    nodes.evaluateAll((items) =>
+      items.map((item) => (item as HTMLElement).style.transform),
+    );
+  const before = await positions();
+  const strategy = page.getByLabel("Auto layout strategy", { exact: true });
+  for (const choice of ["archimate", "grid", "flow"]) {
+    await page
+      .getByRole("button", { name: "Auto layout options", exact: true })
+      .click();
+    await strategy.selectOption(choice);
+    if (choice === "archimate") {
+      await page.screenshot({
+        path: `.impeccable/review/layout-options-${info.project.name}.png`,
+        fullPage: true,
+      });
+      await page.keyboard.press("Escape");
+      await expect(strategy).toBeHidden();
+      await expect(
+        page.getByRole("button", { name: "Auto layout options", exact: true }),
+      ).toBeFocused();
+    }
+    if (choice === "flow")
+      await page
+        .getByLabel("Auto layout direction", { exact: true })
+        .selectOption("DOWN");
+    await page
+      .getByRole("button", { name: "Auto layout", exact: true })
+      .click();
+    await expect.poll(positions).not.toEqual(before);
+    await expect(
+      page.getByRole("button", { name: "Auto layout", exact: true }),
+    ).toBeEnabled();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    if (choice === "archimate")
+      await page.screenshot({
+        path: `.impeccable/review/layout-${info.project.name}.png`,
+        fullPage: true,
+      });
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await expect.poll(positions).toEqual(before);
+  }
+  await page.getByText("Edit view", { exact: true }).click();
+  await page.getByText("Layout and viewpoint", { exact: true }).click();
+  await page
+    .getByLabel("Layout strategy", { exact: true })
+    .selectOption("archimate");
+  await page
+    .getByRole("button", { name: "Preview layout", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Preview layout" }),
+  ).toBeVisible();
+  expect(await positions()).toEqual(before);
+  await page.getByRole("button", { name: "Apply layout", exact: true }).click();
+  await expect.poll(positions).not.toEqual(before);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(positions).toEqual(before);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
 });

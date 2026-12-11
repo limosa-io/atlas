@@ -2,12 +2,19 @@
 import AtlasBrand from "../../../packages/brand/AtlasBrand.vue";
 import { App } from "@modelcontextprotocol/ext-apps";
 import { VueFlow } from "@vue-flow/core";
-import { computed, onMounted, ref } from "vue";
+import { computed, onMounted, onUnmounted, ref, watch } from "vue";
 import {
   applyCommands,
   type Command,
 } from "../../../packages/core/src/commands.js";
-import { label, uid, type Model } from "../../../packages/core/src/model.js";
+import {
+  label,
+  uid,
+  layers,
+  modelSchema,
+  type Model,
+} from "../../../packages/core/src/model.js";
+import { permittedRelationships } from "../../../packages/core/src/relationships.js";
 import ArchiEdge from "../../../packages/diagram/src/ArchiEdge.vue";
 import ArchiNode from "../../../packages/diagram/src/ArchiNode.vue";
 import ConnectionAnchor from "../../../packages/diagram/src/ConnectionAnchor.vue";
@@ -20,7 +27,27 @@ const model = ref<Model>(),
   selected = ref(""),
   error = ref(""),
   status = ref("Connecting to host…"),
-  busy = ref(false);
+  busy = ref(false),
+  canWrite = ref(false),
+  connected = ref(false),
+  needsRefresh = ref(false),
+  conceptType = ref("ApplicationComponent"),
+  conceptName = ref(""),
+  targetNode = ref(""),
+  relationshipType = ref("");
+const editable = computed(
+  () => connected.value && canWrite.value && !busy.value && !needsRefresh.value,
+);
+let alive = true;
+let epoch = 0;
+const relationshipOptions = computed(() => {
+  const target = view.value?.nodes.find(
+    (n) => n.id === targetNode.value,
+  )?.elementId;
+  return model.value && element.value && target
+    ? permittedRelationships(model.value, element.value.id, target)
+    : [];
+});
 const view = computed(
   () =>
     model.value?.views.find((v) => v.id === viewId.value) ??
@@ -33,12 +60,29 @@ const element = computed(() =>
       view.value?.nodes.find((n) => n.id === selected.value)?.elementId,
   ),
 );
+watch(relationshipOptions, (options) => {
+  if (!options.includes(relationshipType.value))
+    relationshipType.value = options[0] ?? "";
+});
 function receive(data: any) {
-  if (!data?.model) return;
-  model.value = data.model;
+  if (!alive || !data?.model) return;
+  if (typeof data.id !== "string" || !Number.isInteger(data.revision))
+    throw Error("The host returned an invalid project response.");
+  if (data.id === project.value && data.revision < revision.value) return;
+  const parsed = modelSchema.parse(data.model);
+  if (data.id !== project.value) {
+    epoch++;
+    selected.value = "";
+    viewId.value = "";
+  }
+  model.value = parsed;
   project.value = data.id;
   revision.value = data.revision;
-  status.value = `Revision ${data.revision}`;
+  canWrite.value = data.permissions?.canWrite === true;
+  needsRefresh.value = false;
+  if (!parsed.views.some((v) => v.id === viewId.value))
+    viewId.value = parsed.views[0].id;
+  status.value = `Revision ${data.revision}${canWrite.value ? "" : " · Read only"}`;
 }
 const projection = computed(() =>
   model.value && view.value
@@ -52,6 +96,7 @@ const displayNodes = computed(() => [
       ...n.data,
       label: n.data.label ?? "",
       readOnlyLabel: true,
+      locked: true,
     },
   })),
   ...(projection.value?.anchors ?? []),
@@ -70,31 +115,92 @@ async function call(name: string, args: any) {
   return data;
 }
 async function edit(commands: Command[]) {
-  if (!model.value || busy.value) return;
+  if (!model.value || !editable.value) return;
+  const operationEpoch = epoch;
   busy.value = true;
   error.value = "";
   try {
     applyCommands(JSON.parse(JSON.stringify(model.value)), commands);
-    receive(
-      await call("apply_commands", {
-        projectId: project.value,
-        expectedRevision: revision.value,
-        commands,
-      }),
-    );
+    const updated = await call("apply_commands", {
+      projectId: project.value,
+      expectedRevision: revision.value,
+      commands,
+    });
+    if (operationEpoch === epoch) receive(updated);
   } catch (e) {
-    error.value = (e as Error).message;
+    if (operationEpoch === epoch) {
+      error.value = (e as Error).message;
+      needsRefresh.value = true;
+    }
   } finally {
     busy.value = false;
   }
 }
 async function refresh() {
+  if (busy.value || !project.value) return;
+  busy.value = true;
+  const operationEpoch = epoch;
   try {
-    receive(await call("read_project", { projectId: project.value }));
-    error.value = "";
+    const updated = await call("read_project", { projectId: project.value });
+    if (operationEpoch === epoch) {
+      receive(updated);
+      error.value = "";
+    }
   } catch (e) {
-    error.value = (e as Error).message;
+    if (operationEpoch === epoch) error.value = (e as Error).message;
+  } finally {
+    busy.value = false;
   }
+}
+function connectNodes() {
+  if (!view.value || !element.value || !relationshipType.value) return;
+  const target = view.value.nodes.find((n) => n.id === targetNode.value);
+  if (!target?.elementId) return;
+  const id = uid();
+  void edit([
+    {
+      type: "putRelationship",
+      relationship: {
+        id,
+        type: relationshipType.value,
+        source: element.value.id,
+        target: target.elementId,
+        labels: {},
+        documentation: {},
+        properties: {},
+      },
+    },
+    {
+      type: "putConnection",
+      viewId: view.value.id,
+      connection: {
+        id: uid(),
+        relationshipId: id,
+        source: selected.value,
+        target: target.id,
+        bendpoints: [],
+        style: {},
+      },
+    },
+  ]);
+}
+function addView() {
+  const id = uid();
+  void edit([
+    {
+      type: "putView",
+      view: {
+        id,
+        labels: { en: "New view" },
+        documentation: {},
+        viewpoint: "",
+        nodes: [],
+        connections: [],
+      },
+    },
+  ]).then(() => {
+    if (model.value?.views.some((v) => v.id === id)) viewId.value = id;
+  });
 }
 function add() {
   if (!view.value) return;
@@ -104,8 +210,8 @@ function add() {
       type: "putElement",
       element: {
         id,
-        type: "ApplicationComponent",
-        labels: { en: "New component" },
+        type: conceptType.value,
+        labels: { en: conceptName.value.trim() || "New component" },
         documentation: {},
         properties: {},
       },
@@ -117,8 +223,8 @@ function add() {
         id: uid(),
         elementId: id,
         kind: "element",
-        x: 100,
-        y: 100,
+        x: 60,
+        y: Math.max(0, ...view.value.nodes.map((n) => n.y + n.height)) + 60,
         width: 200,
         height: 84,
         style: {},
@@ -126,42 +232,131 @@ function add() {
     },
   ]);
 }
+watch([selected, viewId, revision], () => {
+  if (!connected.value || !project.value) return;
+  void host
+    .updateModelContext({
+      content: [
+        {
+          type: "text",
+          text: JSON.stringify({
+            projectId: project.value,
+            revision: revision.value,
+            viewId: view.value?.id,
+            occurrenceId: selected.value || undefined,
+            elementId: element.value?.id,
+          }),
+        },
+      ],
+    })
+    .catch(() => {});
+});
+watch(viewId, () => {
+  selected.value = "";
+  targetNode.value = "";
+});
 onMounted(async () => {
-  host.ontoolresult = (params) => receive(params.structuredContent);
+  host.ontoolresult = async (params) => {
+    try {
+      const data: any =
+        params.structuredContent ??
+        JSON.parse(
+          (params.content?.find((c: any) => c.type === "text") as any)?.text ??
+            "{}",
+        );
+      if (params.isError) {
+        error.value = data.error?.message ?? "The tool request failed.";
+        return;
+      }
+      if (data.model) receive(data);
+      else if (data.projectId && !data.dryRun) {
+        const requestEpoch = ++epoch;
+        const updated = await call("read_project", {
+          projectId: data.projectId,
+        });
+        if (requestEpoch === epoch) {
+          receive(updated);
+          if (data.view?.id) viewId.value = data.view.id;
+        }
+      } else if (data.dryRun)
+        status.value = "Preview validated. Changes have not been saved.";
+    } catch (e) {
+      error.value = (e as Error).message;
+    }
+  };
+  host.onteardown = async () => {
+    alive = false;
+    return {};
+  };
   try {
     await host.connect();
-    status.value = "Open a project with read_project to begin.";
+    connected.value = !!host.getHostCapabilities()?.serverTools;
+    if (!model.value)
+      status.value = connected.value
+        ? "Open a project with read_project to begin."
+        : "This host does not support editor tool calls.";
   } catch (e) {
     error.value = (e as Error).message;
   }
 });
+onUnmounted(() => {
+  alive = false;
+  void host.close();
+});
 </script>
 <template>
-  <main>
+  <main :aria-busy="busy">
     <header>
       <AtlasBrand compact />
-      <strong>{{ model?.name ?? "Limosa Atlas" }}</strong><span>{{
+      <strong>{{ model?.name ?? "Limosa Atlas" }}</strong><span role="status">{{
         status
       }}</span
       ><button :disabled="!project || busy" @click="refresh">Refresh</button>
     </header>
     <p v-if="error" role="alert">
-      {{ error }} Reload the project before retrying.
+      {{ error }} Use Refresh to load the saved project before retrying.
     </p>
     <template v-if="model && view"
       ><nav>
         <label
           >View
-          <select v-model="viewId">
+          <select aria-label="View" v-model="viewId" :disabled="busy">
             <option v-for="v in model.views" :key="v.id" :value="v.id">
               {{ label(v) }}
             </option>
           </select></label
-        ><button :disabled="busy" @click="add">Add component</button>
+        ><button :disabled="!editable" @click="addView">Add view</button>
+        <label
+          >Concept<select
+            aria-label="Concept"
+            v-model="conceptType"
+            :disabled="!editable"
+          >
+            <optgroup
+              v-for="(types, layer) in layers"
+              :key="layer"
+              :label="layer"
+            >
+              <option v-for="type in types" :key="type" :value="type">
+                {{ type }}
+              </option>
+            </optgroup>
+          </select></label
+        >
+        <label
+          >Name<input
+            v-model="conceptName"
+            :disabled="!editable"
+            placeholder="New component"
+        /></label>
+        <button :disabled="!editable" @click="add">Add element</button>
       </nav>
       <section>
         <VueFlow
+          :key="`${project}:${view.id}:${revision}`"
           :nodes="displayNodes"
+          :nodes-draggable="editable"
+          :nodes-connectable="false"
           :edges="edges"
           fit-view-on-init
           :delete-key-code="null"
@@ -192,6 +387,7 @@ onMounted(async () => {
       <footer v-if="element">
         <label
           >Element name<input
+            :disabled="!editable"
             :value="label(element)"
             @change="
               edit([
@@ -208,6 +404,54 @@ onMounted(async () => {
               ])
             " /></label
         ><span>{{ element.type }}</span>
+        <button
+          :disabled="!editable"
+          @click="
+            edit([{ type: 'removeOccurrence', viewId: view!.id, id: selected }])
+          "
+        >
+          Remove from view
+        </button>
+        <label
+          >Connect to<select
+            aria-label="Connect to"
+            v-model="targetNode"
+            :disabled="!editable"
+          >
+            <option value="">Choose occurrence</option>
+            <option
+              v-for="node in view.nodes.filter(
+                (n) => n.elementId && n.id !== selected,
+              )"
+              :key="node.id"
+              :value="node.id"
+            >
+              {{ label(model.elements.find((e) => e.id === node.elementId)!) }}
+              ({{ node.id }})
+            </option>
+          </select></label
+        >
+        <label
+          >Relationship<select
+            aria-label="Relationship"
+            v-model="relationshipType"
+            :disabled="!editable || !relationshipOptions.length"
+          >
+            <option
+              v-for="type in relationshipOptions"
+              :key="type"
+              :value="type"
+            >
+              {{ type }}
+            </option>
+          </select></label
+        >
+        <button
+          :disabled="!editable || !relationshipType"
+          @click="connectNodes"
+        >
+          Connect
+        </button>
       </footer></template
     >
     <p v-else>
@@ -271,8 +515,44 @@ label {
   gap: 8px;
   align-items: center;
 }
-footer input {
-  max-width: 45vw;
+input,
+select {
+  min-width: 0;
+  max-width: 100%;
+}
+label {
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+header strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+button:not(:disabled):hover {
+  background: #edf2f2;
+}
+@media (max-width: 600px) {
+  button,
+  input,
+  select {
+    font-size: 16px;
+  }
+  nav label,
+  footer label {
+    width: 100%;
+  }
+  nav input,
+  nav select,
+  footer input,
+  footer select {
+    flex: 1;
+    width: 100%;
+  }
 }
 *:focus-visible {
   outline: 2px solid #245c52;

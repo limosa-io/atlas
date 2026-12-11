@@ -120,7 +120,7 @@ onUnmounted(() => {
   max-height: calc(100dvh - 16px);
   overflow: auto;
   padding: 5px;
-  background: #fff;
+  background: var(--panel);
   border-radius: 6px;
   box-shadow: 0 6px 24px #24344330;
 }
@@ -137,25 +137,25 @@ onUnmounted(() => {
 }
 .context-menu button:hover,
 .context-menu button:focus-visible {
-  background: #edf2f2;
+  background: var(--hover);
 }
 .context-menu button:focus-visible {
-  outline: 2px solid #245c52;
+  outline: 2px solid var(--accent);
   outline-offset: -2px;
 }
 .context-menu button[aria-disabled="true"] {
-  color: #536477;
+  color: var(--muted);
   opacity: 0.65;
   cursor: default;
 }
 .context-menu kbd {
   font: inherit;
   font-size: 11px;
-  color: #536477;
+  color: var(--muted);
 }
 .context-separator {
   height: 1px;
-  background: #d5dce2;
+  background: var(--border);
   margin: 5px;
 }
 @media (pointer: coarse) {

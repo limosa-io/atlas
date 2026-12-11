@@ -23,7 +23,19 @@ export function routeIntent(c: DiagramConnection): Routing {
     }
   );
 }
-export function attachmentPoint(
+/** Drop route constraints when a connector is attached to a different occurrence. */
+export function automaticReconnectionRouting(c: DiagramConnection): Routing {
+  return {
+    ...routeIntent(c),
+    mode: "automatic",
+    points: [],
+    resolved: undefined,
+    signature: undefined,
+    status: undefined,
+    message: undefined,
+  };
+}
+function baseAttachmentPoint(
   view: View,
   c: DiagramConnection,
   end: "source" | "target",
@@ -46,6 +58,31 @@ export function attachmentPoint(
     a?.mode === "port" ? n.ports?.find((p) => p.id === a.portId) : undefined;
   const dx = op.x + (other?.width ?? 0) / 2 - pos.x - n.width / 2,
     dy = op.y + (other?.height ?? 0) / 2 - pos.y - n.height / 2;
+  const automatic = routeIntent(c).mode === "automatic";
+  const horizontalFacing =
+    automatic &&
+    other &&
+    (op.x >= pos.x + n.width || pos.x >= op.x + other.width) &&
+    Math.max(
+      pos.y + Math.min(16, n.height / 4),
+      op.y + Math.min(16, other.height / 4),
+    ) <=
+      Math.min(
+        pos.y + n.height - Math.min(16, n.height / 4),
+        op.y + other.height - Math.min(16, other.height / 4),
+      );
+  const verticalFacing =
+    automatic &&
+    other &&
+    (op.y >= pos.y + n.height || pos.y >= op.y + other.height) &&
+    Math.max(
+      pos.x + Math.min(16, n.width / 4),
+      op.x + Math.min(16, other.width / 4),
+    ) <=
+      Math.min(
+        pos.x + n.width - Math.min(16, n.width / 4),
+        op.x + other.width - Math.min(16, other.width / 4),
+      );
   const side =
     port?.side ??
     (a?.mode === "side"
@@ -54,13 +91,21 @@ export function attachmentPoint(
         ? end === "source"
           ? "right"
           : "top"
-        : Math.abs(dx) / n.width >= Math.abs(dy) / n.height
+        : horizontalFacing
           ? dx >= 0
             ? "right"
             : "left"
-          : dy >= 0
-            ? "bottom"
-            : "top");
+          : verticalFacing
+            ? dy >= 0
+              ? "bottom"
+              : "top"
+            : Math.abs(dx) / n.width >= Math.abs(dy) / n.height
+              ? dx >= 0
+                ? "right"
+                : "left"
+              : dy >= 0
+                ? "bottom"
+                : "top");
   const t = port?.offset ?? 0.5;
   return {
     x: pos.x + (side === "left" ? 0 : side === "right" ? n.width : n.width * t),
@@ -69,6 +114,194 @@ export function attachmentPoint(
       (side === "top" ? 0 : side === "bottom" ? n.height : n.height * t),
     side,
   };
+}
+/** Allocate a separate boundary position to every movable endpoint on a side.
+ * Order by the opposite shape's position to avoid unnecessary fan crossings.
+ * Named ports and manual geometry reserve their positions instead of moving.
+ */
+function spacedAttachmentPoint(
+  view: View,
+  c: DiagramConnection,
+  end: "source" | "target",
+) {
+  const base = baseAttachmentPoint(view, c, end);
+  const node = view.nodes.find((n) => n.id === c[end]);
+  const fixed = (edge: DiagramConnection, endpoint: "source" | "target") =>
+    edge.routing?.[endpoint]?.mode === "port" ||
+    routeIntent(edge).mode === "manual";
+  if (!node || fixed(c, end)) return base;
+  const vertical = base.side === "left" || base.side === "right";
+  const origin = absolutePosition(view, node.id);
+  const start = vertical ? origin.y : origin.x;
+  const span = vertical ? node.height : node.width;
+  const movable: { id: string; end: "source" | "target"; order: number }[] = [];
+  const reserved: number[] = [];
+  for (const edge of view.connections) {
+    for (const endpoint of ["source", "target"] as const) {
+      if (edge[endpoint] !== node.id) continue;
+      const p = baseAttachmentPoint(view, edge, endpoint);
+      if (p.side !== base.side) continue;
+      if (fixed(edge, endpoint)) {
+        reserved.push((vertical ? p.y : p.x) - start);
+        continue;
+      }
+      const other = baseAttachmentPoint(
+        view,
+        edge,
+        endpoint === "source" ? "target" : "source",
+      );
+      movable.push({
+        id: edge.id,
+        end: endpoint,
+        order: vertical ? other.y : other.x,
+      });
+    }
+  }
+  movable.sort(
+    (a, b) =>
+      a.order - b.order ||
+      a.id.localeCompare(b.id) ||
+      a.end.localeCompare(b.end),
+  );
+  const index = movable.findIndex((p) => p.id === c.id && p.end === end);
+  if (index < 0 || (movable.length === 1 && !reserved.length)) return base;
+  reserved.sort((a, b) => a - b);
+  const margin = Math.min(16, span / 4),
+    low = margin,
+    high = span - margin;
+  const place = (gap: number, first: number) => {
+    const result: number[] = [];
+    for (let i = 0; i < movable.length; i++) {
+      let value = i ? result[i - 1] + gap : first;
+      for (const pin of reserved)
+        if (value > pin - gap && value < pin + gap) value = pin + gap;
+      if (value > high + 1e-6) return undefined;
+      result.push(value);
+    }
+    return result;
+  };
+  // Prefer 24 model units between markers. Crowded/small shapes compress only
+  // as much as necessary, never moving a named port or growing the shape.
+  let gap = 24;
+  if (!place(gap, low)) {
+    let min = 0,
+      max = gap;
+    for (let i = 0; i < 24; i++) {
+      const mid = (min + max) / 2;
+      if (place(mid, low)) min = mid;
+      else max = mid;
+    }
+    gap = min;
+  }
+  const positions =
+    place(gap, Math.max(low, (span - (movable.length - 1) * gap) / 2)) ??
+    place(gap, low)!;
+  return {
+    ...base,
+    ...(vertical
+      ? { y: start + positions[index] }
+      : { x: start + positions[index] }),
+  };
+}
+/** Prefer a common coordinate on facing sides when spacing and clearance allow it.
+ * Each endpoint can use half the spare space beside its neighbours, so two
+ * independently aligned connectors cannot consume the same spacing allowance.
+ */
+export function attachmentPoint(
+  view: View,
+  c: DiagramConnection,
+  end: "source" | "target",
+) {
+  const a = spacedAttachmentPoint(view, c, "source"),
+    b = spacedAttachmentPoint(view, c, "target");
+  const original = end === "source" ? a : b;
+  const intent = routeIntent(c);
+  if (
+    intent.mode !== "automatic" ||
+    intent.points.length ||
+    c.source === c.target
+  )
+    return original;
+  const horizontal =
+    (a.side === "right" && b.side === "left" && a.x < b.x) ||
+    (a.side === "left" && b.side === "right" && a.x > b.x);
+  const vertical =
+    (a.side === "bottom" && b.side === "top" && a.y < b.y) ||
+    (a.side === "top" && b.side === "bottom" && a.y > b.y);
+  if (!horizontal && !vertical) return original;
+  const axis = horizontal ? "y" : "x";
+  if (a[axis] === b[axis]) return original;
+  const range = (
+    endpoint: "source" | "target",
+    p: typeof a,
+  ): [number, number] => {
+    const node = view.nodes.find((n) => n.id === c[endpoint]);
+    if (!node || intent[endpoint]?.mode === "port") return [p[axis], p[axis]];
+    const pos = absolutePosition(view, node.id);
+    const span = horizontal ? node.height : node.width;
+    const margin = Math.min(16, span / 4);
+    let low = pos[axis] + margin,
+      high = pos[axis] + span - margin;
+    for (const edge of view.connections) {
+      for (const side of ["source", "target"] as const) {
+        if (edge[side] !== node.id || (edge.id === c.id && side === endpoint))
+          continue;
+        const other = spacedAttachmentPoint(view, edge, side);
+        if (other.side !== p.side) continue;
+        const distance = Math.abs(other[axis] - p[axis]);
+        const gap = Math.min(24, distance);
+        if (other[axis] < p[axis])
+          low = Math.max(low, (other[axis] + p[axis] + gap) / 2);
+        else high = Math.min(high, (other[axis] + p[axis] - gap) / 2);
+      }
+    }
+    return [low, high];
+  };
+  const ar = range("source", a),
+    br = range("target", b);
+  const low = Math.max(ar[0], br[0]),
+    high = Math.min(ar[1], br[1]);
+  if (low > high) return original;
+  const permitted = new Set([c.source, c.target]);
+  for (const id of [c.source, c.target]) {
+    let node = view.nodes.find((n) => n.id === id);
+    while (node?.parentId) {
+      permitted.add(node.parentId);
+      node = view.nodes.find((n) => n.id === node!.parentId);
+    }
+  }
+  const containers = new Set(view.nodes.map((n) => n.parentId));
+  const obstacles = view.nodes
+    .filter((n) => n.id !== c.source && n.id !== c.target)
+    .map((n) => ({
+      ...(n.parentId ? absolutePosition(view, n.id) : { x: n.x, y: n.y }),
+      id: n.id,
+      width: n.width,
+      height:
+        containers.has(n.id) &&
+        (intent.containerPolicy !== "avoid" || permitted.has(n.id))
+          ? Math.min(40, n.height)
+          : n.height,
+    }));
+  const ideal = Math.max(low, Math.min(high, (a[axis] + b[axis]) / 2));
+  const candidates = [
+    ideal,
+    low,
+    high,
+    ...obstacles.flatMap((n) => [
+      n[axis] - 10,
+      n[axis] + (horizontal ? n.height : n.width) + 10,
+    ]),
+  ]
+    .filter((value) => value >= low && value <= high)
+    .sort((x, y) => Math.abs(x - ideal) - Math.abs(y - ideal) || x - y);
+  for (const value of candidates) {
+    const source = { ...a, [axis]: value },
+      target = { ...b, [axis]: value };
+    if (!obstacles.some((box) => crosses(source, target, box, 9.9)))
+      return end === "source" ? source : target;
+  }
+  return original;
 }
 export function absolutePins(view: View, r: Routing): Point[] {
   return r.points.map((p) => {
@@ -79,13 +312,45 @@ export function absolutePins(view: View, r: Routing): Point[] {
   });
 }
 export function connectionPath(view: View, c: DiagramConnection): Point[] {
-  if (c.routing?.resolved?.length) return c.routing.resolved;
+  if (c.routing?.resolved?.length && c.routing.status !== "conflict")
+    return c.routing.resolved;
   const a = attachmentPoint(view, c, "source"),
     b = attachmentPoint(view, c, "target");
+  // Failed solves can retain geometry from before a move/resize. Preserve
+  // its bends, but never render obsolete endpoints as disconnected lines.
+  if (
+    c.routing?.status === "conflict" &&
+    (c.routing.resolved?.length ?? 0) >= 2
+  )
+    return [
+      { x: a.x, y: a.y },
+      ...c.routing!.resolved!.slice(1, -1),
+      { x: b.x, y: b.y },
+    ];
   const pins = absolutePins(view, routeIntent(c));
-  return pins.length || routeIntent(c).mode === "manual"
-    ? [{ x: a.x, y: a.y }, ...pins, { x: b.x, y: b.y }]
-    : [a, { x: (a.x + b.x) / 2, y: a.y }, { x: (a.x + b.x) / 2, y: b.y }, b];
+  if (pins.length || routeIntent(c).mode === "manual")
+    return [{ x: a.x, y: a.y }, ...pins, { x: b.x, y: b.y }];
+  // Unsolved previews still leave and enter perpendicular to the chosen sides.
+  // Only the router can establish obstacle clearance for the complete scene.
+  const av = vectors[a.side],
+    bv = vectors[b.side];
+  const start = { x: a.x + av.x * 20, y: a.y + av.y * 20 };
+  const end = { x: b.x + bv.x * 20, y: b.y + bv.y * 20 };
+  const middle =
+    av.x && bv.x
+      ? [
+          { x: (start.x + end.x) / 2, y: start.y },
+          { x: (start.x + end.x) / 2, y: end.y },
+        ]
+      : av.y && bv.y
+        ? [
+            { x: start.x, y: (start.y + end.y) / 2 },
+            { x: end.x, y: (start.y + end.y) / 2 },
+          ]
+        : av.x
+          ? [{ x: end.x, y: start.y }]
+          : [{ x: start.x, y: end.y }];
+  return [a, start, ...middle, end, b];
 }
 export function pathLabel(points: Point[], label?: Routing["label"]): Point {
   const lengths = points

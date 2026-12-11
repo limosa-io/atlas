@@ -29,13 +29,22 @@ export function openDatabase(path: string) {
   db.exec(
     "CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)",
   );
-  if (
-    !db.prepare("SELECT version FROM schema_migrations WHERE version=1").get()
-  )
-    db.transaction(() => {
-      db.exec(readFileSync(resolve("migrations/0001.sql"), "utf8"));
-      db.prepare("INSERT INTO schema_migrations VALUES(1)").run();
-    })();
+  for (const version of [1, 2, 3]) {
+    if (
+      !db
+        .prepare("SELECT version FROM schema_migrations WHERE version=?")
+        .get(version)
+    )
+      db.transaction(() => {
+        db.exec(
+          readFileSync(
+            resolve(`migrations/${String(version).padStart(4, "0")}.sql`),
+            "utf8",
+          ),
+        );
+        db.prepare("INSERT INTO schema_migrations VALUES(?)").run(version);
+      })();
+  }
   return db;
 }
 export function repository(db: Database.Database) {

@@ -5,17 +5,25 @@
     "PORT",
     "PUBLIC_URL",
     "DATABASE_PATH",
+    "TRUST_PROXY_HOPS",
     "BODY_LIMIT",
     "GOOGLE_CLIENT_ID",
     "MICROSOFT_CLIENT_ID",
     "MICROSOFT_TENANT",
-    "MAIL_FROM"
+    "MAIL_FROM",
+    "MODEL_WORKERS",
+    "MODEL_QUEUE_LIMIT",
+    "GITHUB_CLIENT_ID",
+    "SCW_TEM_PROJECT_ID",
+    "SCW_TEM_REGION",
+    "MAIL_MONTHLY_LIMIT"
   ],
   "backendSecrets": [
     "SESSION_SECRET",
     "GOOGLE_CLIENT_SECRET",
     "MICROSOFT_CLIENT_SECRET",
-    "SMTP_URL"
+    "GITHUB_CLIENT_SECRET",
+    "SCW_TEM_SECRET_KEY"
   ],
   "githubMapping": {
     "publicFrontendBuild": "environment.variables",

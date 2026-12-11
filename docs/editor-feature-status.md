@@ -148,3 +148,86 @@ The selection has a visible outline. Dragging an inserted point on a straight se
 creates a local dogleg, and other inserted points remain constraints where they still
 lie on the route. Segment grips also support Enter to insert a point. Adding, moving
 and deleting points participate in undo/redo.
+
+## Guided modeling and exploration (2026-12-10)
+
+- **Directional quick-add** shows four plus buttons when a model element is hovered or
+  selected. Click a plus button to open the visual element and relationship picker.
+  The chosen side is shown in the heading; new or reused elements are placed on
+  that side, center-aligned, moving farther outward when space is occupied.
+  Connectors attach to the facing sides. Reversing the relationship preserves
+  placement. Creation preserves the current zoom while centering the connected
+  pair with a short eased pan (instant with reduced motion). The new occurrence is selected so creation can continue from it.
+  Cancel leaves the model unchanged; one Undo removes the complete addition.
+- **Connect to existing** appears above a selected element and starts target
+  selection directly. Add buttons disappear while choosing a target. Boundary
+  dots remain a separate drag-to-connect control with explanatory tooltips.
+- **Create connected element…** is available from the node context menu,
+  selected-element properties and the Connect tool's source step. Dragging a
+  connection handle to empty canvas opens the same form. Choose a new concept or
+  reuse an existing one, choose the relationship direction and review the preselected
+  permitted type. Creation uses one canonical command batch and one undo entry.
+  Cancellation creates nothing. Reuse adds a fresh occurrence of the existing
+  concept. Outside directional quick-add, the new connection uses automatic attachment; dropping onto an existing
+  element retains the established connection picker behavior.
+- **Viewpoint guidance** includes eleven practical profiles with audience, purpose,
+  concept-level palette guidance, relationship explanations and insertable starting
+  patterns. Patterns create new concepts below existing content and undo together.
+  Profiles are editor guidance, not exhaustive standard viewpoint definitions.
+  Existing custom names remain unrestricted; profile changes never delete content.
+- **Analyze → Explore dependencies** provides a temporary, keyboard-accessible
+  dependency map with incoming/outgoing/both directions, depth from one to six,
+  relationship filtering, collapsible expansion and highlighted paths. Maps show
+  up to 100 elements and report truncation. Selecting an element allows restarting
+  exploration there. The map uses simple labeled boxes; it is an analytical map,
+  not a substitute for the shared ArchiMate diagram renderer. Model relationship
+  direction is preserved. Element-to-relationship connections are excluded from
+  this map and retained in the source model. **Create view from exploration**
+  creates normal diagram occurrences referencing the existing concepts and
+  relationships. Exploration alone never changes a saved view.
+- **Analyze → Validation and guidance** explains diagnostics, lists affected
+  occurrences across views, and previews supported repairs. Invalid relationship
+  types and Access modes can be explicitly changed; missing named ports can be
+  reset to automatic attachment. Every offered repair is checked using canonical
+  commands, and can be undone. Missing semantic information is never guessed or
+  deleted automatically. The properties inspector and create-and-connect form
+  provide short hints for commonly confused concepts.
+
+The authoritative ArchiMate 3.2 Chapter 5 and Chapter 14 pages could not be read
+in this session. These additions reuse the pinned relationship matrix and command
+validator. The profiles, hints and patterns are editorial guidance pending
+normative review, and do not establish formal conformance or vendor interoperability.
+
+Verification for this update: `npm run typecheck` and the complete web/server/MCP
+build passed. The full unit suite passed 161 tests before the final traversal
+hardening; the focused workflow suite then passed all 18 tests, including the new
+prototype-like imported-ID regression. Browser checks passed 11 desktop/mobile
+cases across modeling workflows and existing Connect guidance; the desktop-only
+handle-drag case is intentionally skipped on mobile, where the tap-based Connect
+workflow is covered. Local-preview screenshots were inspected at desktop and
+phone sizes. These are Chromium checks, with emulated mobile input, not physical
+mobile-device or external-modeling-tool acceptance. The design detector reported
+no findings in the four new workflow components.
+
+
+Create-and-connect refinement: the dialog uses searchable, layer-grouped icon
+choices matching the main palette, plus searchable existing-element rows. New
+names follow the chosen concept type until the user edits them. Known source/target
+pairs receive an editorial default (for example Application Component to Application
+Function selects Assignment); other pairs prefer Association when permitted.
+Defaults are always intersected with the canonical validator's permitted choices.
+Explicit relationship choices remain selected while valid. Each option and the
+From/To summary use the shared edge notation for line and marker previews.
+Direction reversal updates the named endpoints and valid choices. Desktop uses a
+palette/settings split; phone layouts stack them with bounded palette scrolling
+and persistent Cancel/Create actions. No model or exchange schema changed.
+
+Refinement verification: type checking and the complete production build passed;
+20 focused unit tests passed. Thirteen desktop/mobile browser cases passed across
+the workflow suite and targeted default-selection checks, with the existing
+pointer-only drag case intentionally skipped on mobile. Checked custom-name
+preservation, valid relation defaults, explicit-choice preservation, reversal,
+search/no-results, existing-concept reuse, cancellation, undo and local persistence.
+Desktop and phone preview screenshots were inspected. The new selector SVG test
+was corrected to distinguish concept glyphs from selection checkmarks. The design
+detector reported no findings. Mobile checks use Chromium touch emulation.

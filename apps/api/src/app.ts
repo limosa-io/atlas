@@ -15,7 +15,9 @@ import { registerOAuth } from "./oauth.js";
 import { projectService } from "./projects.js";
 export async function buildApp(cfg: Config) {
   const app = Fastify({
+    trustProxy: cfg.TRUST_PROXY_HOPS === 1 ? (_address, hop) => hop < 1 : false,
     bodyLimit: cfg.BODY_LIMIT,
+    disableRequestLogging: cfg.NODE_ENV === "production",
     logger: {
       redact: [
         "req.headers.authorization",
@@ -45,6 +47,15 @@ export async function buildApp(cfg: Config) {
       error instanceof z.ZodError ? 400 : ((error as any).statusCode ?? 500);
     if (status >= 500)
       req.log.error({ message: (error as Error).message }, "Request failed");
+    if ((error as any).oauthError)
+      return reply
+        .code(status)
+        .header("Cache-Control", "no-store")
+        .send({
+          error: (error as any).oauthError,
+          error_description: (error as Error).message,
+          message: (error as Error).message,
+        });
     reply.code(status).send({
       error: (error as any).code ?? "request-failed",
       message:
@@ -56,7 +67,9 @@ export async function buildApp(cfg: Config) {
   const auth = registerAuth(app, repo, cfg);
   const authorize = registerOAuth(app, repo, cfg, auth.requireSession);
   registerMcp(app, repo, authorize, cfg.PUBLIC_URL);
-  app.addHook("onSend", async (_req, reply, payload) => {
+  app.addHook("onSend", async (req, reply, payload) => {
+    if (/^\/(?:oauth\/|api\/(?:auth\/|oauth\/|session|grants))/.test(req.url))
+      reply.header("Cache-Control", "no-store");
     reply
       .header("X-Content-Type-Options", "nosniff")
       .header("Referrer-Policy", "no-referrer")

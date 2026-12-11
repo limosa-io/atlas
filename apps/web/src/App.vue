@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import {
   Activity,
+  Moon,
+  Sun,
   Check,
   Cloud,
   Download,
@@ -10,6 +13,7 @@ import {
   Link,
   Minus,
   MoreHorizontal,
+  Plug,
   PanelLeft,
   Plus,
   Redo2,
@@ -33,16 +37,28 @@ import {
   presentationLegend,
   selectionFor,
 } from "../../../packages/core/src/editor.js";
+import type { LayoutStrategy } from "../../../packages/core/src/layout.js";
+import AutoLayoutControl from "./AutoLayoutControl.vue";
 import type { View } from "../../../packages/core/src/model.js";
+import { theme, toggleTheme } from "./theme";
 import AtlasBrand from "../../../packages/brand/AtlasBrand.vue";
 import ArrangeControls from "./ArrangeControls.vue";
 import ContextMenu from "./ContextMenu.vue";
 import EditorCanvas from "./EditorCanvas.vue";
 import EditorTools from "./EditorTools.vue";
-import FileDialogs from "./FileDialogs.vue";
+const ExampleGallery = defineAsyncComponent(
+  () => import("./ExampleGallery.vue"),
+);
+const CreateConnected = defineAsyncComponent(
+  () => import("./CreateConnected.vue"),
+);
+const FileDialogs = defineAsyncComponent(() => import("./FileDialogs.vue"));
 import ModelNavigator from "./ModelNavigator.vue";
+import McpConnection from "./McpConnection.vue";
 import PropertiesInspector from "./PropertiesInspector.vue";
-import WorkspaceDialogs from "./WorkspaceDialogs.vue";
+const WorkspaceDialogs = defineAsyncComponent(
+  () => import("./WorkspaceDialogs.vue"),
+);
 import { type ContextTarget, type MenuAction } from "./context-actions";
 import { useCanvasEdits } from "./use-canvas-edits";
 import { useClipboard } from "./use-clipboard";
@@ -78,6 +94,12 @@ import {
   isConnectableType,
   relationshipDescriptions,
 } from "../../../packages/core/src/relationships.js";
+const mcpOpen = ref(true);
+try {
+  mcpOpen.value = localStorage.getItem("atlas:mcp-notice-dismissed") !== "true";
+} catch {
+  /* Discovery stays available without storage. */
+}
 const navigator = ref<InstanceType<typeof ModelNavigator>>();
 const selectedEdges = ref<string[]>([]),
   showOverview = ref(false);
@@ -132,6 +154,7 @@ const {
   movePort,
   addPort,
   setRouting,
+  setLabelPosition,
   editRoute,
   rerouteView,
 } = useCanvasEdits(store, {
@@ -157,10 +180,70 @@ const files = reactive(
 );
 const { ack } = toRefs(files);
 const { openFile, analysis } = files;
+type ConnectionSide = "top" | "right" | "bottom" | "left";
+const connectedDraft = ref<{
+  sourceId: string;
+  viewId: string;
+  placementSide?: ConnectionSide;
+  position?: Point;
+  reverse?: boolean;
+}>();
+function openConnected(
+  sourceId: string,
+  position?: Point,
+  reverse = false,
+  placementSide?: ConnectionSide,
+) {
+  store.selected = [sourceId];
+  connectedDraft.value = {
+    sourceId,
+    viewId: store.view.id,
+    position,
+    reverse,
+    placementSide,
+  };
+  connectMode.value = false;
+  connectStart.value = undefined;
+  modal.value = "create-connected";
+}
+async function finishConnected(id: string) {
+  const zoom = viewport.value.zoom;
+  modal.value = "";
+  store.selected = [id];
+  await nextTick();
+  await fitView({
+    nodes: [id, connectedDraft.value?.sourceId ?? id],
+    padding: 0.3,
+    minZoom: zoom,
+    maxZoom: zoom,
+    duration: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? 0
+      : 360,
+    // Linear spatial interpolation keeps zoom fixed; the transition still eases.
+    interpolate: "linear",
+  });
+}
+async function openExploredView(id: string) {
+  store.viewId = id;
+  store.selected = [];
+  selectedEdge.value = undefined;
+  selectedEdges.value = [];
+  modal.value = "";
+  await nextTick();
+  await fitView({ padding: 0.2 });
+}
 const workspace = reactive(useWorkspace(store, modal, safely));
 const { cloudDialog, openCloud } = workspace;
 // Keep geometry scans off Vue's deep proxy graph; one snapshot per model revision.
-const renderModel = computed(() => plain(store.model));
+const relationshipLabelPreview = ref<{ id: string; value: string }>();
+const renderModel = computed(() => {
+  const model = plain(store.model);
+  const draft = relationshipLabelPreview.value;
+  const relationship =
+    draft && model.relationships.find((r) => r.id === draft.id);
+  if (relationship && draft) relationship.labels.en = draft.value;
+  return model;
+});
 const renderView = computed(() =>
   renderModel.value.views.find((v) => v.id === store.view.id)!,
 );
@@ -178,11 +261,13 @@ const {
   isValidConnection,
   startReconnect,
   reconnectEdge,
+  moveEndpoint,
   endReconnect,
   startConnection,
   endConnection,
   connect,
   chooseRelationship,
+  reverseConnection,
 } = useConnections(store, {
   renderModel,
   renderView,
@@ -197,6 +282,8 @@ const {
   endpointName,
   apply,
   safely,
+  createOnPane: (id, point, reverse) =>
+    openConnected(id, screenToFlowCoordinate(point), reverse),
 });
 const { nodes, displayNodes, edges } = useDiagramRendering(store, {
   renderModel,
@@ -209,6 +296,8 @@ const { nodes, displayNodes, edges } = useDiagramRendering(store, {
   selectedEdges,
   pendingConnection,
   previewType,
+  connectMode,
+  connectStart,
 });
 const { selectedNode, selectedElement, connection, relationship } =
   useSelection(store, selectedEdge);
@@ -393,10 +482,14 @@ function openContext(
       item("rename", "Rename", () => showProperties(true), { shortcut: "F2" });
       const element = store.model.elements.find((e) => e.id === node.elementId);
       if (element && isConnectableType(element.type))
+        item("create-connected", "Create connected element…", () =>
+          openConnected(node.id),
+        );
+      if (element && isConnectableType(element.type))
         item("connect", "Connect from here", () => {
           connectMode.value = true;
           connectStart.value = node.id;
-          notice.value = "Select the target element.";
+          notice.value = "";
         });
       if (node.kind === "viewReference")
         item("open", "Open linked view", () => openViewReference(node.id));
@@ -641,7 +734,7 @@ function select(id: string, shift = false) {
     }
     if (!connectStart.value) {
       connectStart.value = id;
-      notice.value = "Select the target element.";
+      notice.value = "";
     } else {
       void connect({
         source: connectStart.value,
@@ -708,17 +801,31 @@ function remove() {
   return result;
 }
 
+const layoutStrategy = ref<LayoutStrategy>("flow");
+const layoutDirection = ref("RIGHT");
+const layoutAutomaticRouting = ref(true);
 async function layout() {
   busy.value = true;
   await safely(async () => {
-    const view = await work({ type: "layout", view: store.view });
+    const view = await work({
+      type: "layout",
+      view: store.view,
+      strategy: layoutStrategy.value,
+      automaticRouting: layoutAutomaticRouting.value,
+      direction: layoutDirection.value,
+      elements: store.model.elements,
+    });
     await store.apply([{ type: "putView", view }]);
     await nextTick();
     fitView({ padding: 0.2 });
   });
   busy.value = false;
 }
-async function previewLayout(direction: string, selected: boolean) {
+async function previewLayout(
+  direction: string,
+  selected: boolean,
+  strategy: LayoutStrategy,
+) {
   busy.value = true;
   await safely(async () => {
     if (selected && !store.selected.length)
@@ -728,6 +835,8 @@ async function previewLayout(direction: string, selected: boolean) {
       type: "layout",
       view: store.view,
       direction,
+      strategy,
+      elements: store.model.elements,
       ids: selected ? store.selected : undefined,
     });
     modal.value = "layout-preview";
@@ -860,8 +969,25 @@ function previousView() {
   }
 }
 
-function locate(id: string) {
-  for (const v of store.model.views) {
+function locate(id: string, viewId?: string) {
+  for (const v of store.model.views.filter((v) => !viewId || v.id === viewId)) {
+    if (v.id === id) {
+      store.viewId = v.id;
+      modal.value = "";
+      inspector.value = true;
+      return;
+    }
+    const c = v.connections.find((c) => c.id === id || c.relationshipId === id);
+    if (c) {
+      store.viewId = v.id;
+      store.selected = [];
+      selectedEdge.value = c.id;
+      selectedEdges.value = [c.id];
+      modal.value = "";
+      inspector.value = true;
+      void nextTick(() => locateOccurrence(c.id, "connection"));
+      return;
+    }
     const n = v.nodes.find((n) => n.id === id || n.elementId === id);
     if (n) {
       store.viewId = v.id;
@@ -905,7 +1031,7 @@ useEditorKeyboard(store, {
     paletteDragging.value = false;
     e.preventDefault();
     if (modal.value) {
-      modal.value = "";
+      closeDialog();
       return;
     }
     navigation.value = false;
@@ -916,6 +1042,11 @@ useEditorKeyboard(store, {
     placement.value = undefined;
   },
 });
+function closeDialog() {
+  if (["oauth-login", "consent"].includes(modal.value))
+    void workspace.cancelAuthorization();
+  else modal.value = "";
+}
 let previousFocus: HTMLElement | null = null;
 watch(modal, async (value, old) => {
   if (old === "nest" && value !== "nest") {
@@ -941,6 +1072,13 @@ onMounted(async () => {
   await nextTick();
   requestAnimationFrame(() => fitView({ padding: 0.3 }));
   if (authorizeQuery) await workspace.loadConsent(authorizeQuery);
+  else {
+    const authError = new URLSearchParams(location.search).get("authError");
+    if (authError) {
+      await workspace.cloudDialog();
+      store.error = authError;
+    }
+  }
 });
 </script>
 <template>
@@ -984,6 +1122,29 @@ onMounted(async () => {
         >
       </div>
       <button
+        class="theme-toggle quiet"
+        :aria-label="
+          theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+        "
+        :title="
+          theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+        "
+        @click="toggleTheme"
+      >
+        <Sun v-if="theme === 'dark'" :size="17" aria-hidden="true" />
+        <Moon v-else :size="17" aria-hidden="true" />
+        <span>{{ theme === "dark" ? "Light mode" : "Dark mode" }}</span>
+      </button>
+      <button
+        id="mcp-server-button"
+        class="mcp-server-button"
+        :aria-expanded="mcpOpen"
+        aria-controls="mcp-connection"
+        @click="mcpOpen = !mcpOpen"
+      >
+        <Plug :size="17" />MCP server
+      </button>
+      <button
         class="account quiet"
         :aria-label="
           store.session.email
@@ -997,9 +1158,14 @@ onMounted(async () => {
         }}</span>
       </button>
     </header>
+    <McpConnection v-model="mcpOpen" :inert="!!modal" />
     <div class="toolbar" :inert="!!modal">
       <div class="toolbar-group">
-        <button @click="fileInput?.click()"><Upload :size="16" />Import</button
+        <button
+          :disabled="busy"
+          @click="files.chooseFile(() => fileInput?.click())"
+        >
+          <Upload :size="16" />Import</button
         ><button
           @click="
             modal = 'export';
@@ -1014,7 +1180,8 @@ onMounted(async () => {
           accept=".xml,.archimate,.zip,.json"
           aria-label="Import model file"
           @change="openFile"
-        /><button
+        /><button @click="modal = 'examples'">Examples</button>
+        <button
           class="icon-button"
           title="New local model"
           aria-label="New local model"
@@ -1045,15 +1212,25 @@ onMounted(async () => {
       <div class="toolbar-group canvas-tools">
         <button
           :class="{ active: connectMode }"
+          :aria-pressed="connectMode"
+          title="Connect elements: choose a source, then a target"
           @click="
             connectMode = !connectMode;
             connectStart = undefined;
+            pendingConnection = undefined;
+            notice = '';
           "
         >
-          <Link :size="16" />Connect</button
-        ><button @click="layout" :disabled="busy">
-          <LayoutGrid :size="16" />Auto layout</button
-        ><button @click="analysis()"><Activity :size="16" />Analyze</button>
+          <Link :size="16" />Connect
+        </button>
+        <AutoLayoutControl
+          v-model:strategy="layoutStrategy"
+          v-model:direction="layoutDirection"
+          v-model:automatic-routing="layoutAutomaticRouting"
+          :busy="busy"
+          @apply="layout"
+        />
+        <button @click="analysis()"><Activity :size="16" />Analyze</button>
         <button
           :disabled="!store.selected.length"
           @click="
@@ -1206,7 +1383,73 @@ onMounted(async () => {
             <SlidersHorizontal :size="16" /><span>Properties</span>
           </button>
         </div>
+        <div
+          v-if="connectMode"
+          class="connection-guide"
+          aria-label="Connect elements"
+        >
+          <div
+            class="connection-instruction"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <strong>{{
+              connectStart
+                ? "2. Select the target element"
+                : "1. Select the source element"
+            }}</strong>
+            <span v-if="connectStart"
+              >From <b>{{ endpointName(connectStart) }}</b> — select the element
+              to connect to.</span
+            >
+            <span v-else
+              >Select an element on the canvas, then select the element to
+              connect it to.</span
+            >
+          </div>
+          <div class="connection-guide-actions">
+            <button
+              v-if="connectStart"
+              class="quiet"
+              @click="openConnected(connectStart)"
+            >
+              Create connected element…
+            </button>
+            <button
+              v-if="connectStart"
+              class="quiet"
+              @click="
+                connectStart = undefined;
+                notice = '';
+              "
+            >
+              Change source
+            </button>
+            <button
+              class="quiet"
+              title="Cancel connection (Esc)"
+              @click="
+                connectMode = false;
+                connectStart = undefined;
+                notice = '';
+              "
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
         <EditorCanvas
+          @connect-existing="
+            (id) => {
+              connectMode = true;
+              connectStart = id;
+              notice = '';
+            }
+          "
+          @quick-connect="
+            (id, side) => openConnected(id, undefined, false, side)
+          "
           @selection-context-menu="
             ({ event }) =>
               openContext(
@@ -1227,13 +1470,18 @@ onMounted(async () => {
           @pane-context-menu="(event) => openContext(event, { kind: 'pane' })"
           @move-start="closeContext()"
           :nodes="displayNodes"
+          :connecting="connectMode"
           :is-valid-connection="isValidConnection"
           @dragover="paletteOver"
           @drop="dropElement"
-          :class="{ 'drop-ready': paletteDragging }"
+          :class="{
+            'drop-ready': paletteDragging,
+            'connecting-elements': connectMode,
+          }"
           :edges="edges"
           :snap-to-grid="snapToGrid"
           @node-click="({ node, event }) => select(node.id, event.shiftKey)"
+          @touch-node-select="select($event)"
           @node-double-click="({ node }) => openViewReference(node.id)"
           @selection-end="
             () => {
@@ -1273,6 +1521,8 @@ onMounted(async () => {
           @port-add="addPort"
           @resize="resize"
           @route-edit="editRoute"
+          @label-change="setLabelPosition"
+          @endpoint-move="moveEndpoint"
         />
         <div
           v-if="legendItems.length"
@@ -1357,7 +1607,7 @@ onMounted(async () => {
             <strong>Choose relationship</strong
             ><button
               class="icon-button"
-              aria-label="Cancel connection"
+              aria-label="Keep Association"
               @click="pendingConnection = undefined"
             >
               <X :size="18" />
@@ -1367,16 +1617,7 @@ onMounted(async () => {
             {{ endpointName(pendingConnection.source) }} →
             {{ endpointName(pendingConnection.target) }}
           </p>
-          <button
-            class="quiet"
-            @click="
-              pendingConnection = {
-                ...pendingConnection,
-                source: pendingConnection.target,
-                target: pendingConnection.source,
-              }
-            "
-          >
+          <button class="quiet" @click="reverseConnection">
             Reverse direction
           </button>
           <div class="relationship-options">
@@ -1427,11 +1668,7 @@ onMounted(async () => {
         <div class="canvas-caption">
           {{ store.view.nodes.length }} occurrences <span>·</span>
           {{ store.view.connections.length }} connections <span>·</span>
-          {{
-            connectMode
-              ? "Tap two elements to connect"
-              : "Drag to move · Shift to select"
-          }}
+          {{ connectMode ? "Esc to cancel" : "Drag to move · Shift to select" }}
         </div>
       </section>
       <PropertiesInspector
@@ -1450,6 +1687,8 @@ onMounted(async () => {
         :request-delete="requestDelete"
         :set-routing="setRouting"
         :reroute-view="rerouteView"
+        @create-connected="openConnected($event)"
+        @relationship-label-preview="relationshipLabelPreview = $event"
         @dialog="modal = $event"
       />
     </main>
@@ -1460,9 +1699,13 @@ onMounted(async () => {
         <span class="desktop-only">· Local-first model workbench</span></span
       >
     </footer>
-    <div v-if="modal" class="modal-overlay" @click.self="modal = ''">
+    <div v-if="modal" class="modal-overlay" @click.self="closeDialog">
       <section
         class="dialog"
+        :class="{
+          'analysis-dialog': modal === 'analysis',
+          'connect-dialog': modal === 'create-connected',
+        }"
         role="dialog"
         aria-modal="true"
         :aria-label="modal === 'cloud' ? 'Cloud storage' : modal"
@@ -1471,7 +1714,7 @@ onMounted(async () => {
         <button
           class="dialog-close icon-button"
           aria-label="Close dialog"
-          @click="modal = ''"
+          @click="closeDialog"
         >
           <X :size="20" />
         </button>
@@ -1645,8 +1888,10 @@ onMounted(async () => {
           </button>
           <p v-if="!localProjects.length">No saved projects yet.</p></template
         >
+        <ExampleGallery v-if="modal === 'examples'" @close="modal = ''" />
         <template v-if="modal === 'new'"
           ><h2>Create a local model</h2>
+          <button @click="modal = 'examples'">Browse examples</button>
           <p>Your current project remains in local recovery storage.</p>
           <button
             class="primary"
@@ -1683,7 +1928,14 @@ onMounted(async () => {
             Create view
           </button></template
         >
+        <CreateConnected
+          v-if="modal === 'create-connected' && connectedDraft"
+          v-bind="connectedDraft"
+          @saved="finishConnected"
+          @cancel="closeDialog"
+        />
         <FileDialogs
+          @explored="openExploredView"
           :modal="modal"
           :busy="busy"
           :files="files"

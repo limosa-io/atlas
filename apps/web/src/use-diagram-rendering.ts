@@ -11,7 +11,6 @@ import { isConnectableType } from "../../../packages/core/src/relationships.js";
 import { routeEditIssue } from "../../../packages/core/src/route-editing.js";
 import {
   absolutePins,
-  connectionPath,
   routeIntent,
 } from "../../../packages/core/src/routing-geometry.js";
 import { projectDiagram } from "../../../packages/diagram/src/projection.js";
@@ -30,6 +29,8 @@ export function useDiagramRendering(
     selectedEdges: Ref<string[]>;
     pendingConnection: ReturnType<typeof useConnections>["pendingConnection"];
     previewType: Ref<string | undefined>;
+    connectMode: Ref<boolean>;
+    connectStart: Ref<string | undefined>;
   },
 ) {
   const {
@@ -43,6 +44,8 @@ export function useDiagramRendering(
     selectedEdges,
     pendingConnection,
     previewType,
+    connectMode,
+    connectStart,
   } = options;
   const projection = computed(
     () => (
@@ -60,6 +63,14 @@ export function useDiagramRendering(
       const e = projection.value.elements.get(n.elementId ?? "");
       return {
         ...base,
+        class: connectMode.value
+          ? n.id === connectStart.value
+            ? "connection-source"
+            : isConnectableType(e?.type ?? "")
+              ? "connection-candidate"
+              : "connection-unavailable"
+          : undefined,
+        draggable: connectMode.value ? false : base.draggable,
         zIndex:
           projection.value.children.has(n.id) || n.kind === "group"
             ? 0
@@ -81,6 +92,13 @@ export function useDiagramRendering(
         connectable: isConnectableType(e?.type ?? ""),
         data: {
           ...base.data,
+          connectingElements: connectMode.value,
+          singleSelected: store.selected.length === 1,
+          canQuickConnect:
+            !!e &&
+            isConnectableType(e.type) &&
+            !connectMode.value &&
+            !portEditing.value,
           primary: store.selected.length > 1 && store.selected[0] === n.id,
           editPorts: portEditing.value && store.selected.includes(n.id),
           minimumWidth: Math.max(
@@ -121,16 +139,15 @@ export function useDiagramRendering(
         ...base,
         selected:
           selectedEdge.value === c.id || selectedEdges.value.includes(c.id),
-        updatable: selectedEdge.value === c.id,
+        // Visible handles follow accepted geometry; native updaters sit at side centres.
+        updatable: false,
         zIndex: 10,
         data: {
           ...base.data,
-          routing: c.routing?.resolved?.length
-            ? c.routing
-            : {
-                ...routeIntent(c),
-                resolved: connectionPath(renderView.value, c),
-              },
+          routing: {
+            ...routeIntent(c),
+            resolved: base.data.displayPoints,
+          },
           canEdit: true,
           gridSize: snapToGrid.value ? (renderView.value.gridSize ?? 10) : 0,
           routeIssue: (path: Point[]) =>
@@ -147,26 +164,25 @@ export function useDiagramRendering(
     });
     const c = pendingConnection.value;
     if (!c || c.viewId !== renderView.value.id) return saved;
-    return [
-      ...saved,
-      {
-        id: "pending-relationship-preview",
-        type: "archimate",
-        source: c.source,
-        target: c.target,
-        sourceHandle: c.sourceHandle ?? "source:right",
-        targetHandle: c.targetHandle ?? "target:left",
-        selectable: false,
-        updatable: false,
-        focusable: false,
-        selected: true,
-        class: "relationship-preview",
-        data: {
-          concept: previewType.value ?? "Association",
-          bendpoints: [],
-        },
-      },
-    ];
+    // The creation command already routes the connector. Keep that accepted
+    // geometry throughout the picker; only preview the relationship notation.
+    return saved.map((edge) =>
+      edge.id !== c.connectionId
+        ? edge
+        : {
+            ...edge,
+            selectable: false,
+            updatable: false,
+            focusable: false,
+            selected: true,
+            class: "relationship-preview",
+            data: {
+              ...edge.data,
+              concept: previewType.value ?? edge.data.concept,
+              canEdit: false,
+            },
+          },
+    );
   });
   return { nodes, displayNodes, edges };
 }

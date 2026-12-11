@@ -30,7 +30,9 @@ import {
   permittedRelationships,
 } from "../../../packages/core/src/relationships.js";
 import {
+  automaticReconnectionRouting,
   attachmentFromHandle,
+  attachmentHandle,
   routeIntent,
 } from "../../../packages/core/src/routing-geometry.js";
 import { placePicker, type Rect } from "./picker-placement";
@@ -52,6 +54,11 @@ export function useConnections(
     endpointName: (id: string) => string;
     apply: (commands: Command[]) => Promise<void>;
     safely: (action: () => unknown) => Promise<void>;
+    createOnPane: (
+      source: string,
+      point: { x: number; y: number },
+      reverse: boolean,
+    ) => void;
   },
 ) {
   const {
@@ -75,6 +82,8 @@ export function useConnections(
     sourceHandle?: string | null;
     targetHandle?: string | null;
     viewId: string;
+    relationshipId: string;
+    connectionId: string;
   }>();
   const previewType = ref<string>();
   const pickerDocked = ref(false);
@@ -116,16 +125,27 @@ export function useConnections(
     connectionDrag =
       nodeId && handleType ? { nodeId, handleId, handleType } : undefined;
   }
-  function endConnection(event: MouseEvent | TouchEvent) {
+  function endConnection(event?: MouseEvent | TouchEvent) {
     const drag = connectionDrag;
     connectionDrag = undefined;
-    if (!drag || reconnectDrag) return;
+    if (!drag || reconnectDrag || !event) return;
     const point = "changedTouches" in event ? event.changedTouches[0] : event;
     if (!point) return;
     const hit = document.elementFromPoint(point.clientX, point.clientY);
     if (hit?.closest(".vue-flow__handle")) return;
     const id = hit?.closest(".vue-flow__node")?.getAttribute("data-id");
-    if (!id) return;
+    if (!id) {
+      if (
+        hit?.closest(".vue-flow__pane") &&
+        renderView.value.nodes.some((n) => n.id === drag.nodeId && n.elementId)
+      )
+        options.createOnPane(
+          drag.nodeId,
+          { x: point.clientX, y: point.clientY },
+          drag.handleType === "target",
+        );
+      return;
+    }
     void connect(
       drag.handleType === "source"
         ? {
@@ -154,16 +174,17 @@ export function useConnections(
     reconnectDrag = { edgeId: edge.id, side, handled: false };
     store.error = "";
   }
-  async function reconnectEdge({
-    edge,
-    connection: next,
-  }: Pick<EdgeUpdateEvent, "edge" | "connection">) {
+  async function reconnectEdge(
+    { edge, connection: next }: Pick<EdgeUpdateEvent, "edge" | "connection">,
+    preparations: Command[] = [],
+  ) {
     if (reconnectDrag) reconnectDrag.handled = true;
     const current = store.view.connections.find((c) => c.id === edge.id);
     if (!current) return;
     if (current.source === next.source && current.target === next.target) {
       await safely(() =>
         store.apply([
+          ...preparations,
           {
             type: "putConnection",
             viewId: store.view.id,
@@ -220,7 +241,7 @@ export function useConnections(
           target: b.id,
           bendpoints: [],
           routing: {
-            ...routeIntent(plain(current)),
+            ...automaticReconnectionRouting(plain(current)),
             source: attachmentFromHandle(next.sourceHandle),
             target: attachmentFromHandle(next.targetHandle),
             resolved: undefined,
@@ -228,10 +249,67 @@ export function useConnections(
           },
         },
       });
-      await store.apply(commands);
+      // Relationship reconnection replaces affected views. Add the new point
+      // after those snapshots, immediately before the final attachment command.
+      await store.apply([
+        ...commands.slice(0, -1),
+        ...preparations,
+        commands.at(-1)!,
+      ]);
       selectedEdge.value = edge.id;
       store.selected = [];
     });
+  }
+  async function moveEndpoint(
+    id: string,
+    move: {
+      end: "source" | "target";
+      nodeId: string;
+      side: "left" | "right" | "top" | "bottom";
+      offset: number;
+    },
+  ) {
+    const current = store.view.connections.find((c) => c.id === id);
+    const node = store.view.nodes.find((n) => n.id === move.nodeId);
+    if (!current || !node) return;
+    if (!node.elementId) {
+      store.error = "Choose a model element to attach this connector.";
+      return;
+    }
+    const port = node.ports?.find(
+      (p) => p.side === move.side && Math.abs(p.offset - move.offset) < 0.02,
+    ) ?? {
+      id: uid(),
+      name: `Connection point ${(node.ports?.length ?? 0) + 1}`,
+      side: move.side,
+      offset: move.offset,
+    };
+    const preparations: Command[] = node.ports?.some((p) => p.id === port.id)
+      ? []
+      : [
+          {
+            type: "putOccurrence",
+            viewId: store.view.id,
+            node: { ...plain(node), ports: [...(node.ports ?? []), port] },
+          },
+        ];
+    const next = {
+      source: current.source,
+      target: current.target,
+      sourceHandle: attachmentHandle(current.routing?.source, "source") ?? null,
+      targetHandle: attachmentHandle(current.routing?.target, "target") ?? null,
+    };
+    next[move.end] = node.id;
+    next[move.end === "source" ? "sourceHandle" : "targetHandle"] =
+      `${move.end}:${port.id}`;
+    // Reuse relationship validation and commit the new point + attachment in
+    // one routed history entry. The opposite endpoint retains its intent.
+    const edge = {
+      id,
+      source: current.source,
+      target: current.target,
+    } as EdgeUpdateEvent["edge"];
+    await reconnectEdge({ edge, connection: next }, preparations);
   }
   function endReconnect({ event, edge }: EdgeMouseEvent) {
     const drag = reconnectDrag;
@@ -370,6 +448,8 @@ export function useConnections(
         "Choose two supported model elements. Notes and visual groups cannot be connected.";
       return;
     }
+    connectMode.value = false;
+    connectStart.value = undefined;
     previewType.value = undefined;
     pickerDocked.value = false;
     pendingConnection.value = {
@@ -378,7 +458,10 @@ export function useConnections(
       sourceHandle: c.sourceHandle,
       targetHandle: c.targetHandle,
       viewId: store.view.id,
+      relationshipId: uid(),
+      connectionId: uid(),
     };
+    await chooseRelationship("Association", false);
     await nextTick();
     (
       document.querySelector(
@@ -386,7 +469,7 @@ export function useConnections(
       ) as HTMLElement
     )?.focus();
   }
-  async function chooseRelationship(type: string) {
+  async function chooseRelationship(type: string, dismiss = true) {
     const c = pendingConnection.value;
     if (
       !c ||
@@ -396,7 +479,12 @@ export function useConnections(
       return;
     const a = store.view.nodes.find((n) => n.id === c.source)!,
       b = store.view.nodes.find((n) => n.id === c.target)!;
-    const id = uid();
+    const id = c.relationshipId;
+    const existing = store.view.connections.find(
+      (edge) => edge.id === c.connectionId,
+    );
+    const sameEndpoints =
+      existing?.source === a.id && existing?.target === b.id;
     await apply([
       {
         type: "putRelationship",
@@ -413,24 +501,38 @@ export function useConnections(
       {
         type: "putConnection",
         viewId: store.view.id,
-        connection: {
-          id: uid(),
-          relationshipId: id,
-          routing: {
-            mode: "automatic",
-            style: "orthogonal",
-            points: [],
-            source: attachmentFromHandle(c.sourceHandle),
-            target: attachmentFromHandle(c.targetHandle),
-          },
-          source: a.id,
-          target: b.id,
-          bendpoints: [],
-          style: {},
-        },
+        connection: sameEndpoints
+          ? existing!
+          : {
+              id: c.connectionId,
+              relationshipId: id,
+              routing: {
+                mode: "automatic",
+                style: "orthogonal",
+                points: [],
+                source: attachmentFromHandle(c.sourceHandle),
+                target: attachmentFromHandle(c.targetHandle),
+              },
+              source: a.id,
+              target: b.id,
+              bendpoints: [],
+              style: {},
+            },
       },
     ]);
-    pendingConnection.value = undefined;
+    if (dismiss) pendingConnection.value = undefined;
+  }
+  async function reverseConnection() {
+    const c = pendingConnection.value;
+    if (!c) return;
+    pendingConnection.value = {
+      ...c,
+      source: c.target,
+      target: c.source,
+      sourceHandle: c.targetHandle,
+      targetHandle: c.sourceHandle,
+    };
+    await chooseRelationship("Association", false);
   }
   watch(
     () => store.viewId,
@@ -477,10 +579,12 @@ export function useConnections(
     isValidConnection,
     startReconnect,
     reconnectEdge,
+    moveEndpoint,
     endReconnect,
     startConnection,
     endConnection,
     connect,
     chooseRelationship,
+    reverseConnection,
   };
 }

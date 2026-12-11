@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import {
+  ChevronRight,
   FolderOpen,
   LayoutGrid,
   MoreHorizontal,
   Plus,
   Search,
+  SquareDashed,
+  StickyNote,
   X,
 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { inViewpoint } from "../../../packages/core/src/editor.js";
+import { conceptIcons } from "../../../packages/diagram/src/notation.js";
 import {
   humanize,
   label,
@@ -205,10 +209,30 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
           @dblclick="add(e.type, e.id)"
           :title="`${humanize(e.type)} · Double-click to add an occurrence`"
         >
-          <span
-            class="element-symbol"
-            :style="{ background: layerColors[g.layer] }"
-          /><button class="element-open" @click.stop="locate(e.id)">
+          <svg
+            class="element-concept-icon"
+            viewBox="0 0 28 24"
+            width="24"
+            height="24"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              :d="conceptIcons[e.type]"
+              :fill="
+                e.type === 'AndJunction'
+                  ? 'currentColor'
+                  : e.type === 'OrJunction'
+                    ? '#ffffff'
+                    : layerColors[g.layer]
+              "
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+            />
+          </svg>
+          <button class="element-open" @click.stop="locate(e.id)">
             {{ label(e) || "Untitled" }}
           </button>
           <button
@@ -253,6 +277,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
             class="layer-dot"
             :style="{ background: layerColors[layer] }"
           />{{ layer }}
+          <ChevronRight class="palette-chevron" :size="16" aria-hidden="true" />
         </summary>
         <button
           v-for="type in types.filter(
@@ -266,13 +291,37 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
           @dragstart="startPaletteDrag($event, type)"
           @dragend="paletteDragging = false"
         >
-          <Plus :size="13" />{{ humanize(type) }}
+          <svg
+            class="palette-concept-icon"
+            viewBox="0 0 28 24"
+            width="28"
+            height="24"
+            aria-hidden="true"
+            focusable="false"
+          >
+            <path
+              :d="conceptIcons[type]"
+              :fill="
+                type === 'AndJunction'
+                  ? 'currentColor'
+                  : type === 'OrJunction'
+                    ? '#ffffff'
+                    : layerColors[layer]
+              "
+              stroke="currentColor"
+              stroke-width="1.5"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+            />
+          </svg>
+          <span>{{ humanize(type) }}</span>
         </button>
       </details>
       <div class="note-actions">
-        <button @click="addNote('note')"><Plus :size="14" />Note</button
+        <button @click="addNote('note')">
+          <StickyNote :size="16" aria-hidden="true" />Note</button
         ><button @click="addNote('group')">
-          <Plus :size="14" />Visual frame
+          <SquareDashed :size="16" aria-hidden="true" />Visual frame
         </button>
       </div>
     </div>

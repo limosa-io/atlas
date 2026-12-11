@@ -97,7 +97,7 @@ export function useEditorKeyboard(
     }
     if (
       (e.target as HTMLElement)?.closest(
-        "input,textarea,select,[contenteditable=true]",
+        "input,textarea,select,[contenteditable=true],.movable-label",
       )
     )
       return;
@@ -124,6 +124,7 @@ export function useEditorKeyboard(
     }
     if (e.key.startsWith("Arrow") && store.selected.length) {
       e.preventDefault();
+      e.stopPropagation();
       const step = e.shiftKey ? 10 : 1;
       const commands = moveSelection(
         plain(store.view),
@@ -152,6 +153,13 @@ export function useEditorKeyboard(
       remove();
     }
   }
+  // Own arrow movement before Vue Flow handles focused nodes locally.
+  // All movement must pass through canonical commands for persistence and undo.
+  function captureArrow(e: KeyboardEvent) {
+    if (e.key.startsWith("Arrow")) keydown(e);
+  }
+  onMounted(() => window.addEventListener("keydown", captureArrow, true));
+  onUnmounted(() => window.removeEventListener("keydown", captureArrow, true));
   onMounted(() => window.addEventListener("keydown", keydown));
   onUnmounted(() => window.removeEventListener("keydown", keydown));
 }

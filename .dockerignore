@@ -3,8 +3,17 @@ node_modules
 .env
 .env.production
 .env.*.local
+backups
+deploy
+*.sqlite*
 data
 dist
 .impeccable/review
 test-results
 playwright-report
+
+.env.*
+.agents
+.codex
+.aws
+.github

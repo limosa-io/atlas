@@ -227,3 +227,347 @@ it("aligns selection roots and distributes spacing without moving selected child
   const next = applyCommands(m, commands);
   expect(next.views[0].nodes[2].y).toBe(10);
 });
+
+it("routes the screenshot's service overview through clear channels with perpendicular endpoints", async () => {
+  const { instantiateExample } =
+    await import("../packages/examples/src/index.js");
+  const view = instantiateExample("identity-and-access-management").views[0];
+  const routed = routeView(view);
+  for (const c of routed.connections) {
+    expect(c.routing?.status, c.id).toBe("ok");
+    const path = c.routing!.resolved!;
+    for (const end of ["source", "target"] as const) {
+      const a = attachmentPoint(routed, c, end);
+      const p = end === "source" ? path[1] : path.at(-2)!;
+      expect(a.side === "top" || a.side === "bottom" ? p.x : p.y).toBe(
+        a.side === "top" || a.side === "bottom" ? a.x : a.y,
+      );
+      expect(
+        a.side === "top"
+          ? p.y < a.y
+          : a.side === "bottom"
+            ? p.y > a.y
+            : a.side === "left"
+              ? p.x < a.x
+              : p.x > a.x,
+      ).toBe(true);
+    }
+    for (let i = 1; i < path.length; i++) {
+      expect(path[i].x === path[i - 1].x || path[i].y === path[i - 1].y).toBe(
+        true,
+      );
+      for (const n of view.nodes) {
+        expect(
+          crosses(
+            path[i - 1],
+            path[i],
+            n,
+            n.id === c.source || n.id === c.target ? 0 : 9.9,
+          ),
+          `${c.id} crosses ${n.id}`,
+        ).toBe(false);
+      }
+    }
+  }
+  expect(routeView(routed).connections.map((c) => c.routing?.resolved)).toEqual(
+    routed.connections.map((c) => c.routing?.resolved),
+  );
+});
+
+it("uses distinct lanes for parallel connectors in a shared solve", () => {
+  const v = fixture().views[0];
+  v.nodes = v.nodes.slice(0, 2);
+  v.connections.push({ ...structuredClone(v.connections[0]), id: "parallel" });
+  const paths = routeView(v).connections.map((c) => c.routing!.resolved);
+  expect(paths[0]).not.toEqual(paths[1]);
+});
+
+it("keeps unsolved top/bottom previews perpendicular to box borders", () => {
+  const v = fixture().views[0];
+  v.nodes[1].x = 300;
+  v.nodes[1].y = 400;
+  const c = v.connections[0];
+  c.routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    points: [],
+    source: { mode: "side", side: "bottom" },
+    target: { mode: "side", side: "top" },
+  };
+  const path = connectionPath(v, c);
+  expect(path[1].x).toBe(path[0].x);
+  expect(path[1].y).toBeGreaterThan(path[0].y);
+  expect(path.at(-2)!.x).toBe(path.at(-1)!.x);
+  expect(path.at(-2)!.y).toBeLessThan(path.at(-1)!.y);
+});
+
+it("spaces all incident endpoints by destination order, including incoming and fixed-side connectors", async () => {
+  const { fanFixture } = await import("../fixtures/fan-routing.js");
+  const view = fanFixture().views[0];
+  const reversed = view.connections[1];
+  [reversed.source, reversed.target] = [reversed.target, reversed.source];
+  reversed.routing!.target = reversed.routing!.source;
+  reversed.routing!.source = undefined;
+  const result = routeView(view);
+  const positions = result.connections.map(
+    (c, i) => attachmentPoint(result, c, i === 1 ? "target" : "source").y,
+  );
+  expect(positions).toEqual([226, 250, 274]);
+  expect(result.connections.every((c) => c.routing?.status === "ok")).toBe(
+    true,
+  );
+  const shuffled = { ...view, connections: [...view.connections].reverse() };
+  for (const c of view.connections) {
+    const end = c.id === reversed.id ? "target" : "source";
+    expect(attachmentPoint(shuffled, c, end)).toEqual(
+      attachmentPoint(view, c, end),
+    );
+  }
+});
+
+it("reserves named ports and compresses a crowded side without corner collisions", async () => {
+  const { fanFixture } = await import("../fixtures/fan-routing.js");
+  const view = fanFixture().views[0];
+  view.nodes[0].ports = [
+    { id: "fixed", name: "Fixed", side: "right", offset: 0.5 },
+  ];
+  view.connections[1].routing!.source = { mode: "port", portId: "fixed" };
+  const positions = view.connections.map(
+    (c) => attachmentPoint(view, c, "source").y,
+  );
+  expect(positions[1]).toBe(250);
+  expect(Math.abs(positions[0] - 250)).toBeGreaterThanOrEqual(24);
+  expect(Math.abs(positions[2] - 250)).toBeGreaterThanOrEqual(24);
+  for (let i = 3; i < 12; i++)
+    view.connections.push({
+      ...structuredClone(view.connections[0]),
+      id: `extra-${i}`,
+    });
+  const crowded = view.connections
+    .map((c) => attachmentPoint(view, c, "source").y)
+    .sort((a, b) => a - b);
+  expect(new Set(crowded).size).toBe(12);
+  expect(crowded[0]).toBeGreaterThanOrEqual(196);
+  expect(crowded.at(-1)).toBeLessThanOrEqual(304.00001);
+  const restored = routeView(view);
+  expect(restored.connections.every((c) => c.routing?.status === "ok")).toBe(
+    true,
+  );
+});
+
+it("aligns slightly offset facing nodes horizontally or vertically without bends", () => {
+  for (const vertical of [false, true]) {
+    const v = fixture().views[0];
+    v.nodes = v.nodes.slice(0, 2);
+    v.nodes[1].y += 7;
+    if (vertical)
+      for (const n of v.nodes) {
+        [n.x, n.y] = [n.y, n.x];
+        [n.width, n.height] = [n.height, n.width];
+      }
+    const c = routeView(v).connections[0];
+    expect(c.routing?.status).toBe("ok");
+    expect(c.routing?.resolved).toHaveLength(2);
+    const path = c.routing!.resolved!;
+    expect(vertical ? path[0].x : path[0].y).toBe(
+      vertical ? path[1].x : path[1].y,
+    );
+  }
+});
+
+it("keeps straightening clear of obstacles and respects fixed ports", () => {
+  const v = fixture().views[0];
+  v.nodes[1].y += 8;
+  expect(routeView(v).connections[0].routing!.resolved!.length).toBeGreaterThan(
+    2,
+  );
+  v.nodes.pop();
+  v.nodes[0].ports = [
+    { id: "fixed-a", name: "Fixed", side: "right", offset: 0.4 },
+  ];
+  v.connections[0].routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    points: [],
+    source: { mode: "port", portId: "fixed-a" },
+  };
+  let path = routeView(v).connections[0].routing!.resolved!;
+  expect(path).toHaveLength(2);
+  expect(path[0].y).toBe(132);
+  expect(path[1].y).toBe(132);
+  v.nodes[1].ports = [
+    { id: "fixed-b", name: "Fixed", side: "left", offset: 0.5 },
+  ];
+  v.connections[0].routing!.target = { mode: "port", portId: "fixed-b" };
+  path = routeView(v).connections[0].routing!.resolved!;
+  expect(path.length).toBeGreaterThan(2);
+  expect(path[0].y).toBe(132);
+  expect(path.at(-1)!.y).toBe(148);
+});
+
+it("straightens separate parallel connections without losing marker spacing", () => {
+  const v = fixture().views[0];
+  v.nodes = v.nodes.slice(0, 2);
+  v.nodes[1].y += 6;
+  v.connections.push({ ...structuredClone(v.connections[0]), id: "second" });
+  const result = routeView(v);
+  const paths = result.connections.map((c) => c.routing!.resolved!);
+  expect(paths.every((p) => p.length === 2)).toBe(true);
+  expect(Math.abs(paths[0][0].y - paths[1][0].y)).toBeGreaterThanOrEqual(24);
+});
+
+it("prefers straight routes after horizontal and vertical auto layout with unequal sizes", async () => {
+  const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
+  const { layoutView } = await import("../packages/core/src/layout.js");
+  for (const direction of ["RIGHT", "DOWN"] as const) {
+    const v = fixture().views[0];
+    v.nodes = v.nodes.slice(0, 2);
+    v.nodes[0].width = 193;
+    v.nodes[1].height = 117;
+    const arranged = await layoutView(v, new ELK(), direction);
+    const c = routeView(arranged).connections[0];
+    expect(c.routing?.status).toBe("ok");
+    expect(c.routing?.resolved).toHaveLength(2);
+  }
+});
+
+it.each(["left", "right", "top", "bottom"] as const)(
+  "leaves marker clearance before bends at fixed %s endpoints",
+  (side) => {
+    const v = fixture().views[0];
+    v.nodes = v.nodes.slice(0, 2);
+    v.nodes[1].y = 350;
+    for (const n of v.nodes)
+      n.ports = [{ id: "fixed", name: "fixed", side, offset: 0.5 }];
+    v.connections[0].routing = {
+      mode: "automatic",
+      style: "orthogonal",
+      source: { mode: "port", portId: "fixed" },
+      target: { mode: "port", portId: "fixed" },
+      points: [],
+    };
+    const result = routeView(v);
+    const c = result.connections[0];
+    expect(c.routing?.status).toBe("ok");
+    const path = c.routing!.resolved!;
+    expect(path.length).toBeGreaterThan(2);
+    for (const [a, b] of [
+      [path[0], path[1]],
+      [path.at(-1)!, path.at(-2)!],
+    ])
+      expect(Math.hypot(b.x - a.x, b.y - a.y)).toBeGreaterThanOrEqual(32);
+    expect(attachmentPoint(result, c, "source")).toMatchObject(path[0]);
+    expect(attachmentPoint(result, c, "target")).toMatchObject(path.at(-1)!);
+  },
+);
+
+it("reattaches conflicted cached routes after moving and resizing their endpoints", () => {
+  const model = fixture();
+  const view = routeView(model.views[0]);
+  const c = view.connections[0];
+  const old = structuredClone(c.routing!.resolved!);
+  c.routing!.mode = "guided";
+  c.routing!.points = [{ id: "blocked", x: 280, y: 130 }];
+  view.nodes[0].y += 120;
+  view.nodes[1].width += 100;
+  view.nodes[1].x += 80;
+  const result = routeView(view);
+  const failed = result.connections[0];
+  expect(failed.routing!.status).toBe("conflict");
+  const path = failed.routing!.resolved!;
+  for (const [end, point] of [
+    ["source", path[0]],
+    ["target", path.at(-1)!],
+  ] as const) {
+    const expected = attachmentPoint(result, failed, end);
+    expect(point).toEqual({ x: expected.x, y: expected.y });
+  }
+  expect(path.slice(1, -1)).not.toEqual(old.slice(1, -1));
+  expect(
+    path.slice(1).every((p, i) => p.x === path[i].x || p.y === path[i].y),
+  ).toBe(true);
+  expect(failed.routing!.message).toContain("Best-effort");
+  expect(
+    path.slice(1).some((p, i) => crosses(path[i], p, result.nodes[2], 0)),
+  ).toBe(false);
+  expect(failed.routing!.points).toEqual(c.routing!.points);
+
+  // Recovery may load an older saved conflict without running the router.
+  failed.routing!.resolved = old;
+  const recoveredPath = connectionPath(result, failed);
+  expect(recoveredPath[0]).toEqual(path[0]);
+  expect(recoveredPath.at(-1)).toEqual(path.at(-1));
+  expect(failed.routing!.resolved).toEqual(old);
+});
+
+it("reattaches failed automatic solves when an endpoint is covered by a shape", () => {
+  const v = routeView(fixture().views[0]);
+  v.nodes[0].x = 250;
+  v.nodes[0].y = 100;
+  const result = routeView(v);
+  const c = result.connections[0];
+  expect(c.routing!.status).toBe("conflict");
+  const source = attachmentPoint(result, c, "source");
+  const target = attachmentPoint(result, c, "target");
+  expect(c.routing!.resolved![0]).toEqual({ x: source.x, y: source.y });
+  expect(c.routing!.resolved!.at(-1)).toEqual({ x: target.x, y: target.y });
+});
+
+it("relaxes clearance while keeping a guided point near a shape, then restores strict routing", () => {
+  const view = fixture().views[0];
+  const c = view.connections[0];
+  c.routing = {
+    mode: "guided",
+    style: "orthogonal",
+    points: [{ id: "tight", x: 225, y: 130 }],
+  };
+  const result = routeView(view);
+  const relaxed = result.connections[0].routing!;
+  expect(relaxed.status).toBe("conflict");
+  expect(relaxed.message).toContain("reduced shape and marker clearance");
+  const path = relaxed.resolved!;
+  expect(
+    path.slice(1).some((p, i) => crosses(path[i], p, view.nodes[2], 0)),
+  ).toBe(false);
+  expect(
+    path.slice(1).some((p, i) => {
+      const a = path[i];
+      return (
+        (a.x === 225 &&
+          p.x === 225 &&
+          Math.min(a.y, p.y) <= 130 &&
+          Math.max(a.y, p.y) >= 130) ||
+        (a.y === 130 &&
+          p.y === 130 &&
+          Math.min(a.x, p.x) <= 225 &&
+          Math.max(a.x, p.x) >= 225)
+      );
+    }),
+  ).toBe(true);
+  expect(relaxed.points).toEqual(c.routing.points);
+  result.nodes[2].y += 500;
+  const repaired = routeView(result).connections[0].routing!;
+  expect(repaired.status).toBe("ok");
+  expect(repaired.message).toBeUndefined();
+  expect(repaired.points).toEqual(c.routing.points);
+});
+
+it("routes overlapping endpoint boxes deterministically even when crossings are unavoidable", () => {
+  const view = fixture().views[0];
+  view.nodes[1].x = 40;
+  view.nodes[1].y = 120;
+  view.nodes = view.nodes.slice(0, 2);
+  const result = routeView(view);
+  const r = result.connections[0].routing!;
+  expect(r.status).toBe("conflict");
+  expect(r.message).toContain("unavoidable shape crossings");
+  expect(r.resolved!.length).toBeGreaterThanOrEqual(2);
+  expect(
+    r
+      .resolved!.slice(1)
+      .every((p, i) => p.x === r.resolved![i].x || p.y === r.resolved![i].y),
+  ).toBe(true);
+  expect(routeView(result).connections[0].routing!.resolved).toEqual(
+    r.resolved,
+  );
+});

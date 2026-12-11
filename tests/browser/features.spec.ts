@@ -2,6 +2,13 @@ import { test, expect } from "@playwright/test";
 async function tools(page: any) {
   await page.locator(".editor-tools > summary").click();
 }
+// These scenarios verify the download fallback; native pickers have dedicated coverage.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
+  });
+});
+
 test("new concept copying, whole-view duplication and full JSON export", async ({
   page,
 }) => {

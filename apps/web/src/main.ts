@@ -5,5 +5,7 @@ import "@vue-flow/core/dist/style.css";
 import "@vue-flow/core/dist/theme-default.css";
 import "@vue-flow/controls/dist/style.css";
 import "@vue-flow/node-resizer/dist/style.css";
+import "./theme.css";
 import "./style.css";
+import "./theme";
 createApp(App).use(createPinia()).mount("#app");

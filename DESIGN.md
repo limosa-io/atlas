@@ -216,3 +216,42 @@ Empty canvas and inspector states explain the next action. Error banners use ale
 ## Brand
 
 The full product name is Limosa Atlas; Atlas is the short name. The shared `packages/brand/AtlasBrand.vue` lockup pairs a deep teal, swept-wing A with a muted green central feather. Its geometry evokes a bird in flight and converging architecture views. Use the standalone `apps/web/public/brand/atlas-mark.svg` for small icons. The wordmark stacks Limosa above Atlas; compact screens retain the accessible full name with the symbol. Preserve the existing architecture layer palette.
+
+Arrange actions pair their text labels with compact 16px line icons for alignment, spacing, sizing, stacking and formatting. Icons inherit the button state and remain decorative for assistive technology.
+
+Add elements pairs each label with a 28 × 24px icon from the shared diagram notation and its layer color. Junctions retain their filled or hollow distinction. Note and Visual frame use distinct line icons. All palette icons are decorative; labels name the creation actions.
+
+Element category headers show a right-facing chevron when collapsed and a downward chevron when expanded, with hover and keyboard-focus feedback. Native details/summary controls retain keyboard interaction and accessible expanded state.
+
+Model element rows use the shared concept icons in a 24px slot, retaining layer colors and filled or hollow junctions. Icons are decorative; the element name and row type tooltip identify the item.
+
+## Dark appearance
+
+The web header offers light and dark modes. The first visit follows the system
+preference; an explicit choice is saved on this browser. Dark mode uses slate
+panels on a deeper canvas, pale teal actions, and lighter text and connectors.
+Shared tokens live in `apps/web/src/theme.css`. Architecture layer fills and
+model text colors retain their authored values; visual frames use a legible
+neutral backdrop. Menus, dialogs, fields and native controls follow the theme.
+
+Create-and-connect reuses the main palette's concept glyphs and layer colors in
+searchable selection rows. Desktop places the palette beside connection settings;
+phones stack these with persistent actions. Relationship choices use the shared
+line notation, selection checkmarks and a named From/To preview. Editable defaults
+reduce setup while retaining visible choices and direction control.
+
+Directional quick-add uses four screen-sized square plus buttons outside the element boundary,
+visible on hover, selection and keyboard focus. Existing connector handles and
+resize grips retain priority. Add buttons reuse the visual create-and-connect picker
+and carry the chosen placement side through both new and existing element flows.
+
+A selected element offers a separate labeled Connect to existing action above the
+add controls. Round boundary dots are emphasized for drag-to-connect; add controls
+hide during target selection so the two workflows do not compete.
+
+Directional add buttons sit 42 screen pixels beyond the box boundary, leaving
+clear space around the connector dots at every zoom. The labeled connection
+action sits above them with its own gap; narrow hover bridges keep add controls
+reachable without widening their hit area around the dots.
+Active non-container elements rise above neighboring boxes while hovered or selected,
+so their outward controls remain clickable in dense diagrams.

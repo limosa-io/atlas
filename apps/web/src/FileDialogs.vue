@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import type { UnwrapRef } from "vue";
+import DependencyExplorer from "./DependencyExplorer.vue";
+import ModelingDiagnostics from "./ModelingDiagnostics.vue";
 import { label, type Element } from "../../../packages/core/src/model.js";
-import { download } from "./export";
 import { useEditor } from "./store";
 import type { useModelFiles } from "./use-model-files";
 const store = useEditor();
+const emit = defineEmits<{ explored: [id: string] }>();
 defineProps<{
   modal: string;
   busy: boolean;
   files: UnwrapRef<ReturnType<typeof useModelFiles>>;
   selectedElement?: Element;
-  locate: (id: string) => void;
+  locate: (id: string, viewId?: string) => void;
 }>();
 </script>
 <template>
@@ -64,6 +66,14 @@ defineProps<{
         export may omit information.</label
       ></template
     >
+    <p v-if="['svg', 'png'].includes(files.exportFormat)" class="muted">
+      Export the complete current view, including content outside the screen.
+      {{
+        files.exportFormat === "svg"
+          ? "Copy SVG as markup for pasting into an editor."
+          : "Copy PNG as an image for pasting into documents or messages."
+      }}
+    </p>
     <div class="inline-actions">
       <button
         class="primary"
@@ -75,21 +85,25 @@ defineProps<{
         "
         @click="files.exportModel"
       >
-        Download export</button
+        {{
+          files.nativeSave ? "Save export…" : "Download export"
+        }}</button><button
+        v-if="['svg', 'png'].includes(files.exportFormat)"
+        :disabled="busy"
+        @click="files.copyImage"
+      >
+        Copy {{ files.exportFormat.toUpperCase() }} to clipboard</button
       ><button
         v-if="store.model.source"
-        @click="
-          download(
-            store.model.source.xml,
-            'application/xml',
-            'original-source.' +
-              (store.model.source.format === 'archi' ? 'archimate' : 'xml'),
-          )
-        "
+        :disabled="busy"
+        @click="files.exportOriginal"
       >
         Original source
       </button>
-    </div></template
+    </div>
+    <p v-if="files.copyStatus" role="status">
+      {{ files.copyStatus }}
+    </p></template
   >
   <template v-if="modal === 'analysis' && files.report"
     ><h2>Model analysis</h2>
@@ -98,7 +112,11 @@ defineProps<{
       ><span>{{ files.report.relationships }} relationships</span
       ><span>{{ files.report.views }} views</span>
     </div>
-    <h3>Validation</h3>
+    <DependencyExplorer
+      :root="files.analysisRoot"
+      @saved="emit('explored', $event)"
+    />
+    <ModelingDiagnostics :locate="locate" />
     <template v-if="files.report.grouping?.effects.length">
       <h3>Grouping relationship implications</h3>
       <p>
@@ -126,17 +144,6 @@ defineProps<{
         members.
       </p>
     </template>
-    <p v-if="!files.report.diagnostics.length">
-      No reference, relationship-type or junction errors found.
-    </p>
-    <button
-      v-for="d in files.report.diagnostics"
-      :key="d.code + d.objectId"
-      class="report-row"
-      @click="locate(d.objectId)"
-    >
-      {{ d.severity }}: {{ d.message }}
-    </button>
     <h3>Orphan elements ({{ files.report.orphans.length }})</h3>
     <p class="muted">Elements without model relationships.</p>
     <button
@@ -145,35 +152,7 @@ defineProps<{
       class="report-row"
       @click="locate(id)"
     >
-      {{
-        label(store.model.elements.find((e) => e.id === id)!)
-      }}</button><template v-if="selectedElement"
-      ><h3>Dependencies of {{ label(selectedElement) }}</h3>
-      <div class="inline-actions">
-        <button @click="files.analysis(selectedElement.id, 'outgoing')">
-          Outgoing</button
-        ><button @click="files.analysis(selectedElement.id, 'incoming')">
-          Incoming
-        </button>
-      </div>
-      <p>{{ files.report.traversalLabel }}</p>
-      <button
-        v-for="id in files.report.reachable"
-        :key="id"
-        class="report-row"
-        @click="locate(id)"
-      >
-        {{
-          label(
-            store.model.elements.find((e) => e.id === id) ?? {
-              labels: { en: id },
-            },
-          )
-        }}
-      </button>
-      <p v-if="!files.report.reachable.length">
-        No reachable elements in this direction.
-      </p></template
-    ></template
+      {{ label(store.model.elements.find((e) => e.id === id)!) }}
+    </button></template
   >
 </template>

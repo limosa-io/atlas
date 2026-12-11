@@ -1,5 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
+import ViewpointGuide from "./ViewpointGuide.vue";
+import {
+  layoutStrategies,
+  type LayoutStrategy,
+} from "../../../packages/core/src/layout.js";
 import { symbolConcepts } from "../../../packages/diagram/src/notation.js";
 import {
   label,
@@ -35,8 +40,15 @@ const emit = defineEmits<{
   fit: [];
   error: [message: string];
   overview: [];
-  layout: [direction: string, selected: boolean];
+  layout: [direction: string, selected: boolean, strategy: LayoutStrategy];
 }>();
+const toolsPanel = ref<HTMLDetailsElement>();
+function closeTools() {
+  if (toolsPanel.value) {
+    toolsPanel.value.open = false;
+    toolsPanel.value.querySelector("summary")?.focus();
+  }
+}
 const edgeType = ref("Association");
 const edgeTypes = computed(() => {
   const n = props.view.nodes.find((n) => n.id === props.ids[0]);
@@ -98,6 +110,7 @@ const query = ref(""),
   relationshipType = ref(""),
   picked = ref<string[]>([]),
   choices = ref<Record<string, string>>({});
+const layoutStrategy = ref<LayoutStrategy>("flow");
 const layoutDirection = ref("RIGHT"),
   layoutSelected = ref(false),
   imageInput = ref<HTMLInputElement>();
@@ -275,9 +288,16 @@ function presentation(key: string, value: unknown) {
 }
 </script>
 <template>
-  <details class="editor-tools">
+  <details ref="toolsPanel" class="editor-tools">
     <summary>Edit view</summary>
     <div class="editor-tools-panel">
+      <button
+        class="view-tools-close"
+        @click="closeTools"
+        aria-label="Close view tools"
+      >
+        Close
+      </button>
       <h3>Find in this view</h3>
       <label
         >Search names and labels<input v-model="query" type="search"
@@ -488,6 +508,25 @@ function presentation(key: string, value: unknown) {
             @change="setting({ gridSize: Number(val($event)) })"
         /></label>
         <label
+          >Layout strategy<select
+            v-model="layoutStrategy"
+            aria-label="Layout strategy"
+          >
+            <option
+              v-for="option in layoutStrategies"
+              :key="option.id"
+              :value="option.id"
+            >
+              {{ option.label }}
+            </option>
+          </select></label
+        >
+        <p v-if="layoutStrategy === 'archimate'">
+          Stack layers from Strategy to Technology, with Motivation alongside
+          and Implementation &amp; Migration below. Physical elements stay with
+          Technology.
+        </p>
+        <label v-if="layoutStrategy === 'flow'"
           >Layout direction<select v-model="layoutDirection">
             <option value="RIGHT">Left to right</option>
             <option value="DOWN">Top to bottom</option>
@@ -498,7 +537,11 @@ function presentation(key: string, value: unknown) {
         <label
           ><input type="checkbox" v-model="layoutSelected" />Layout selected
           objects only</label
-        ><button @click="emit('layout', layoutDirection, layoutSelected)">
+        ><button
+          @click="
+            emit('layout', layoutDirection, layoutSelected, layoutStrategy)
+          "
+        >
           Preview layout
         </button>
         <label
@@ -533,9 +576,11 @@ function presentation(key: string, value: unknown) {
             "
           />Dim concepts outside guidance profile</label
         >
-        <p class="muted">
-          Profiles guide layer selection. Custom viewpoints remain unrestricted.
-        </p>
+        <ViewpointGuide
+          :model="model"
+          :view="view"
+          @change="emit('change', $event)"
+        />
       </details>
       <details>
         <summary>Annotations and links</summary>
@@ -637,7 +682,7 @@ function presentation(key: string, value: unknown) {
 .editor-tools > summary {
   cursor: pointer;
   padding: 9px;
-  border: 1px solid #d5dce2;
+  border: 1px solid var(--border);
   border-radius: 6px;
   white-space: nowrap;
 }
@@ -648,8 +693,8 @@ function presentation(key: string, value: unknown) {
   width: min(360px, calc(100vw - 24px));
   max-height: 70dvh;
   overflow: auto;
-  background: #fff;
-  border: 1px solid #d5dce2;
+  background: var(--panel);
+  border: 1px solid var(--border);
   padding: 16px;
   z-index: 60;
   text-align: left;
@@ -687,7 +732,7 @@ function presentation(key: string, value: unknown) {
   gap: 4px;
 }
 .editor-tools-panel details {
-  border-top: 1px solid #d5dce2;
+  border-top: 1px solid var(--border);
   margin-top: 12px;
   padding-top: 12px;
 }
@@ -703,5 +748,15 @@ function presentation(key: string, value: unknown) {
   white-space: normal;
   min-height: 36px;
   text-align: left;
+}
+</style>
+
+<style scoped>
+.view-tools-close {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: block;
+  margin-left: auto;
 }
 </style>

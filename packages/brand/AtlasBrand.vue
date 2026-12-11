@@ -4,8 +4,8 @@ defineProps<{ compact?: boolean }>();
 <template>
   <div class="atlas-brand" role="img" aria-label="Limosa Atlas">
     <svg viewBox="0 0 64 64" aria-hidden="true">
-      <path d="M5 43 29 9 29 29 18 43Z" fill="#245c52" />
-      <path d="M35 9 59 43H46L35 29Z" fill="#245c52" />
+      <path d="M5 43 29 9 29 29 18 43Z" fill="var(--accent, #245c52)" />
+      <path d="M35 9 59 43H46L35 29Z" fill="var(--accent, #245c52)" />
       <path d="m25 39 7-7 7 7-7 16Z" fill="#7b9d91" />
     </svg>
     <span v-if="!compact" class="atlas-wordmark"
@@ -19,7 +19,7 @@ defineProps<{ compact?: boolean }>();
   align-items: center;
   gap: 9px;
   flex-shrink: 0;
-  color: #243443;
+  color: var(--ink, #243443);
 }
 .atlas-brand svg {
   width: 42px;
@@ -36,7 +36,7 @@ defineProps<{ compact?: boolean }>();
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0.08em;
-  color: #245c52;
+  color: var(--accent, #245c52);
 }
 .atlas-wordmark strong {
   font-size: 25px;

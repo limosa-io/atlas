@@ -3,48 +3,55 @@ import type {
   ProcessingRequest,
   ProcessingResult,
 } from "../../../packages/processing/src/index.js";
-let active = 0;
-const queue: Array<() => void> = [];
+import { processingLimitsSchema } from "./config.js";
+import { processingGate } from "./processing-gate.js";
+let gate: ReturnType<typeof processingGate> | undefined;
 export async function processModel<T extends ProcessingRequest>(
   data: T,
 ): Promise<ProcessingResult<T>> {
-  if (active >= 2) {
-    if (queue.length >= 20)
-      throw Object.assign(
-        Error("Model processing is busy. Try again shortly."),
-        { statusCode: 503 },
-      );
-    await new Promise<void>((r) => queue.push(r));
+  // Read after dotenv startup, not during module loading. Limits are process-wide.
+  if (!gate) {
+    const limits = processingLimitsSchema.parse(process.env);
+    gate = processingGate(limits.MODEL_WORKERS, limits.MODEL_QUEUE_LIMIT);
   }
-  active++;
-  return new Promise<ProcessingResult<T>>((resolve, reject) => {
+  const release = await gate.acquire();
+  let worker: Worker | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
     const compiled = import.meta.url.endsWith(".js");
     const entry = new URL(
       compiled ? "./processing-worker.js" : "./processing-worker.ts",
       import.meta.url,
     );
-    const worker = compiled
+    worker = compiled
       ? new Worker(entry, { workerData: data })
       : new Worker(
           `(async()=>{const {tsImport}=await import('tsx/esm/api');await tsImport(${JSON.stringify(entry.href)},${JSON.stringify(import.meta.url)});})()`,
           { eval: true, workerData: data },
         );
-    const timer = setTimeout(() => {
-      reject(
-        Error("Model processing exceeded 30 seconds. Try a smaller model."),
+    return await new Promise<ProcessingResult<T>>((resolve, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            Error("Model processing exceeded 30 seconds. Try a smaller model."),
+          ),
+        30000,
       );
-      void worker.terminate();
-    }, 30000);
-    worker.once("message", (m) => {
-      m.error ? reject(Error(m.error)) : resolve(m.result);
-      void worker.terminate();
+      worker!.once("message", (m) =>
+        m.error ? reject(Error(m.error)) : resolve(m.result),
+      );
+      worker!.once("error", reject);
+      worker!.once("exit", () =>
+        reject(Error("Model worker exited without a result.")),
+      );
     });
-    worker.once("error", reject);
-    worker.once("exit", (code) => {
-      clearTimeout(timer);
-      active--;
-      queue.shift()?.();
-      if (code !== 0) reject(Error("Model worker exited."));
-    });
-  });
+  } finally {
+    if (timer) clearTimeout(timer);
+    // Do not admit another model until the old worker has relinquished memory.
+    try {
+      await worker?.terminate();
+    } finally {
+      release();
+    }
+  }
 }

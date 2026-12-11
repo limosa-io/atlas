@@ -1,5 +1,10 @@
 import { hiddenNodes, presentationStyle } from "../../core/src/editor.js";
-import { label, type Model, type View } from "../../core/src/model.js";
+import {
+  label,
+  type Model,
+  type Point,
+  type View,
+} from "../../core/src/model.js";
 import { isNestedConnection, orderedNodes } from "../../core/src/nesting.js";
 import {
   attachmentHandle,
@@ -7,6 +12,7 @@ import {
   connectionPath,
   pathLabel,
 } from "../../core/src/routing-geometry.js";
+import { crossingGaps } from "./crossings.js";
 import { labelPositions } from "./labels.js";
 
 /** Common saved diagram projection. Interaction state stays with the host. */
@@ -62,38 +68,51 @@ export function projectDiagram(
       style: { width: "1px", height: "1px" },
       data: {},
     }));
-  const edges = view.connections
-    .filter(
-      (c) =>
-        !hidden.has(c.source) &&
-        !hidden.has(c.target) &&
-        (showNestingLines || !isNestedConnection(view, c)),
-    )
-    .map((c) => {
-      const relationship = relationships.get(c.relationshipId ?? "");
-      return {
-        id: c.id,
-        type: "archimate",
-        source: occurrences.has(c.source) ? c.source : `anchor-${c.source}`,
-        target: occurrences.has(c.target) ? c.target : `anchor-${c.target}`,
-        sourceHandle: !occurrences.has(c.source)
-          ? "source:right"
-          : (attachmentHandle(c.routing?.source, "source") ??
-            `source:${attachmentPoint(view, c, "source").side}`),
-        targetHandle: !occurrences.has(c.target)
-          ? "target:left"
-          : (attachmentHandle(c.routing?.target, "target") ??
-            `target:${attachmentPoint(view, c, "target").side}`),
-        data: {
-          ...c,
-          labelPosition: labels.get(c.id),
-          label: relationship ? label(relationship) : "",
-          accessType: relationship?.accessType,
-          isDirected: relationship?.isDirected,
-          concept: relationship?.type,
-        },
-      };
-    });
+  const visibleConnections = view.connections.filter(
+    (c) =>
+      !hidden.has(c.source) &&
+      !hidden.has(c.target) &&
+      (showNestingLines || !isNestedConnection(view, c)),
+  );
+  const bridges = new Map<string, Point[]>();
+  const gaps = crossingGaps(
+    visibleConnections.map((c) => ({
+      id: c.id,
+      points: connectionPath(view, c),
+    })),
+    bridges,
+  );
+  const edges = visibleConnections.map((c) => {
+    const relationship = relationships.get(c.relationshipId ?? "");
+    return {
+      id: c.id,
+      type: "archimate",
+      source: occurrences.has(c.source) ? c.source : `anchor-${c.source}`,
+      target: occurrences.has(c.target) ? c.target : `anchor-${c.target}`,
+      sourceHandle: !occurrences.has(c.source)
+        ? "source:right"
+        : (attachmentHandle(c.routing?.source, "source") ??
+          `source:${attachmentPoint(view, c, "source").side}`),
+      targetHandle: !occurrences.has(c.target)
+        ? "target:left"
+        : (attachmentHandle(c.routing?.target, "target") ??
+          `target:${attachmentPoint(view, c, "target").side}`),
+      data: {
+        ...c,
+        routing: c.routing
+          ? { ...c.routing, resolved: connectionPath(view, c) }
+          : undefined,
+        crossingGaps: gaps.get(c.id),
+        crossingBridges: bridges.get(c.id),
+        displayPoints: connectionPath(view, c),
+        labelPosition: labels.get(c.id),
+        label: relationship ? label(relationship) : "",
+        accessType: relationship?.accessType,
+        isDirected: relationship?.isDirected,
+        concept: relationship?.type,
+      },
+    };
+  });
   return {
     nodes,
     anchors,

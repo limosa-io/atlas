@@ -7,39 +7,39 @@
     {
       "nodes": 50,
       "edges": 77,
-      "fullMs": 10,
+      "fullMs": 60,
       "affectedMs": [
-        4,
-        3,
-        3,
-        5,
-        5
+        27,
+        17,
+        19,
+        16,
+        17
       ],
       "conflicts": 0
     },
     {
       "nodes": 300,
       "edges": 565,
-      "fullMs": 29,
+      "fullMs": 344,
       "affectedMs": [
-        22,
-        25,
-        24,
-        17,
-        18
+        344,
+        313,
+        311,
+        305,
+        304
       ],
       "conflicts": 0
     },
     {
       "nodes": 1000,
       "edges": 1930,
-      "fullMs": 220,
+      "fullMs": 3952,
       "affectedMs": [
-        163,
-        158,
-        151,
-        159,
-        171
+        4494,
+        4458,
+        4013,
+        3887,
+        4115
       ],
       "conflicts": 0
     }

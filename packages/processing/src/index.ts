@@ -1,12 +1,11 @@
-import {
+import type {
   exportFile,
   exportZip,
   importFile,
-  type ImportResult,
+  ImportResult,
 } from "../../adapters/src/index.js";
-import { validateExchange } from "../../adapters/src/validate.js";
 import { applyCommands, type Command } from "../../core/src/commands.js";
-import { layoutView } from "../../core/src/layout.js";
+import { layoutView, type LayoutStrategy } from "../../core/src/layout.js";
 import { analyze, type Model, type View } from "../../core/src/model.js";
 
 export type ProcessingRequest =
@@ -25,7 +24,15 @@ export type ProcessingRequest =
       elementId?: string;
       direction?: "incoming" | "outgoing";
     }
-  | { type: "layout"; view: View; direction?: string; ids?: string[] }
+  | {
+      type: "layout";
+      view: View;
+      direction?: string;
+      ids?: string[];
+      strategy?: LayoutStrategy;
+      automaticRouting?: boolean;
+      elements?: Model["elements"];
+    }
   | { type: "routeCommands"; model: Model; commands: Command[] }
   | { type: "route"; model: Model };
 export interface ProcessingResults {
@@ -54,12 +61,15 @@ export async function processOperation(
 ): Promise<ProcessingResults[keyof ProcessingResults]> {
   switch (request.type) {
     case "import": {
+      const { importFile } = await import("../../adapters/src/index.js");
       const result = importFile(request.input);
       if (result.model.source?.format === "exchange") {
         const messages = runtime.importValidation ?? {
           failurePrefix: "XSD validation: ",
         };
         try {
+          const { validateExchange } =
+            await import("../../adapters/src/validate.js");
           await validateExchange(result.model.source.xml);
           if (messages.success) result.issues.push(messages.success);
         } catch (error) {
@@ -69,17 +79,24 @@ export async function processOperation(
       return result;
     }
     case "export": {
+      const { exportFile } = await import("../../adapters/src/index.js");
       const result = exportFile(
         request.model,
         request.format,
         request.acknowledgeLoss,
         request.viewIds,
       );
-      if (request.format === "exchange") await validateExchange(result.xml);
+      if (request.format === "exchange") {
+        const { validateExchange } =
+          await import("../../adapters/src/validate.js");
+        await validateExchange(result.xml);
+      }
       return result;
     }
-    case "zip":
+    case "zip": {
+      const { exportZip } = await import("../../adapters/src/index.js");
       return exportZip(request.model, request.acknowledgeLoss);
+    }
     case "analyze":
       return analyze(request.model, request.elementId, request.direction);
     case "layout": {
@@ -90,6 +107,9 @@ export async function processOperation(
         runtime.layoutEngine(),
         request.direction,
         request.ids,
+        request.strategy,
+        request.elements,
+        request.automaticRouting,
       );
     }
     case "routeCommands":

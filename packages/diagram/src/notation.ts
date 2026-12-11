@@ -1,3 +1,5 @@
+import { wrapText, textFontSize } from "../../core/src/text-sizing.js";
+export { wrapText } from "../../core/src/text-sizing.js";
 import { humanize, layerColors, layerOf } from "../../core/src/model.js";
 
 // Versioned notation data shared by the interactive and exported figures.
@@ -15,7 +17,8 @@ const process = "M3 8H17V3L26 12L17 21V16H3Z";
 const fn = "M4 20V4H24V20M4 10H24";
 const service = "M8 5H20A7 7 0 0 1 20 19H8A7 7 0 0 1 8 5Z";
 const event = "M3 4H21L27 12L21 20H3L9 12Z";
-const interaction = "M3 5H13V19H3ZM15 5H25V19H15Z";
+// ArchiMate 3.2 N221 reference cards: two semicircles with facing flat sides.
+const interaction = "M12 3A9 9 0 0 0 12 21ZM16 3A9 9 0 0 1 16 21Z";
 const collaboration =
   "M11 3A9 9 0 1 0 11 21A9 9 0 1 0 11 3M17 3A9 9 0 1 0 17 21A9 9 0 1 0 17 3";
 const iface = "M14 3A6 6 0 1 0 14 15A6 6 0 1 0 14 3M14 15V23";
@@ -28,7 +31,8 @@ export const conceptIcons: Record<string, string> = {
   CourseOfAction: "M3 20L13 4H25L15 20ZM5 15H20",
   BusinessActor:
     "M14 2A3 3 0 1 0 14 8A3 3 0 1 0 14 2M14 8V16M6 11H22M14 16L7 23M14 16L21 23",
-  BusinessRole: "M7 3H21A4 4 0 0 1 21 21H7A4 4 0 0 1 7 3ZM7 3A4 4 0 0 1 7 21",
+  // Explicit elliptical radii keep both ends inside the 28 × 24 icon viewport.
+  BusinessRole: "M7 3H21A4 9 0 0 1 21 21H7A4 9 0 0 1 7 3ZM7 3A4 9 0 0 1 7 21",
   BusinessCollaboration: collaboration,
   BusinessInterface: iface,
   BusinessProcess: process,
@@ -84,8 +88,7 @@ export const conceptIcons: Record<string, string> = {
   Plateau: "M3 9L10 3H25L18 9ZM3 9V15L18 21L25 15V3M18 9V21",
   Gap: "M3 4H11V20H3M25 4H17V20H25M11 12H17",
   Grouping: "M3 21V3H15L19 7H25V21Z",
-  Location:
-    "M14 23L5 12A10 10 0 1 1 23 12ZM14 4A4 4 0 1 0 14 12A4 4 0 1 0 14 4",
+  Location: "M14 22L5 11A9 9 0 0 1 23 11ZM14 5A3 3 0 1 0 14 11A3 3 0 1 0 14 5",
   AndJunction: "M14 3A9 9 0 1 0 14 21A9 9 0 1 0 14 3",
   OrJunction: "M14 3A9 9 0 1 0 14 21A9 9 0 1 0 14 3",
 };
@@ -132,10 +135,7 @@ export function figureStyle(data: any) {
     ),
     stroke: color(s.lineColor, "#536477"),
     text: color(s.fontColor ?? s.font?.color, "#243443"),
-    size: Math.max(
-      8,
-      Math.min(48, Number(s.fontSize ?? s.font?.["@size"]) || 14),
-    ),
+    size: textFontSize(s),
     lineWidth: Math.max(
       0.5,
       Math.min(8, Number(s.lineWidth ?? s["@lineWidth"]) || 1.4),
@@ -153,27 +153,6 @@ export function figureStyle(data: any) {
       ? s.verticalAlign
       : "middle",
   };
-}
-export function wrapText(text: string, width: number, size: number): string[] {
-  const max = Math.max(1, Math.floor(width / (size * 0.6)));
-  return text.split("\n").flatMap((line) => {
-    const result: string[] = [];
-    let current = "";
-    for (const word of line.split(/\s+/)) {
-      if (current && current.length + word.length + 1 > max) {
-        result.push(current);
-        current = "";
-      }
-      let rest = word;
-      while (rest.length > max) {
-        result.push(rest.slice(0, max));
-        rest = rest.slice(max);
-      }
-      current += (current ? " " : "") + rest;
-    }
-    result.push(current);
-    return result;
-  });
 }
 export function figureSvg(data: any, width: number, height: number): string {
   const s = figureStyle(data),

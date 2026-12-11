@@ -39,7 +39,7 @@ Worker clients correlate requests and clean up timers on success, failure and ca
 
 Shared packages must not import application modules. Core does not depend on adapters, processing or diagram code. Use direct imports from focused modules within a package to avoid introducing implementation cycles through compatibility facades. Add abstractions only for repeated behavior or a concrete runtime boundary; no service container or generic repository framework is needed.
 
-REST routes, MCP tools, serialized models, database schema and browser storage schema are unchanged. Existing differences between the embedded and desktop rendering policies are intentional compatibility boundaries. Authentication and deployment configuration remain unchanged.
+REST project routes, serialized models and browser storage retain their existing formats. OAuth database additions are described below. MCP extensions are described below and in docs/mcp.md. Existing differences between the embedded and desktop rendering policies are intentional compatibility boundaries. Authentication and deployment configuration remain unchanged.
 
 ## Verification
 
@@ -50,3 +50,162 @@ Regression tests cover processing parity, worker lifecycle, projection, edit/rou
 Connector drags dropped on an element body use automatic attachment for that
 endpoint. Explicit handle drops retain their side or port attachment. Reconnecting
 an endpoint onto a box preserves the opposite endpoint's attachment.
+
+New connectors are saved immediately as Association relationships. The type
+picker changes that existing relationship; dismissing it or leaving it open
+retains Association. Reversing direction updates the saved endpoints. Undoing a
+type choice restores Association; undoing creation removes the connector.
+
+Resize controls live in the shared diagram node. Corner grips have zoom-aware
+hit areas (larger on touch devices); edge strips provide directional cursors and
+hover feedback while side-center connection handles remain accessible. During a
+drag, the figure and size readout use temporary dimensions. Releasing commits
+through the existing resize command and history path. Port editing hides resize
+controls to avoid competing drag targets.
+
+Selected canvas boxes move by one model unit with an arrow key, or ten with
+Shift+Arrow. The editor captures arrow movement before Vue Flow's node handler
+so moves use canonical commands, routing, undo and local persistence. Inputs,
+dialogs and context menus retain their own keyboard behavior.
+
+Frontend loading: file and workspace dialogs are async Vue components, fetched
+when the modal host first opens. Shared processing dynamically imports format
+adapters for import/export/ZIP and XSD schemas only for exchange validation.
+Analysis and layout therefore do not fetch those format-specific chunks. Vite
+retains its default production tree shaking; workers remain created on demand.
+The measured processing worker entry fell from 404 kB to 199 kB (uncompressed).
+These bundle measurements do not establish loading-time or Core Web Vitals gains
+on real devices; the first use of a deferred feature incurs its chunk fetch.
+
+Local file I/O lives in `apps/web/src/local-files.ts`. Import uses a native open
+picker when available, otherwise the existing file input. Export selects a save
+location before starting worker conversion or PNG rendering, preserving transient
+user activation. Conversion finishes before opening a writable stream; success
+requires closing the stream. Failed writes attempt to abort the stream and surface
+the original error. Picker cancellation does not trigger a download or dismiss the
+export dialog. Each export selects its destination explicitly; file handles are
+not retained, and local recovery continues to use IndexedDB.
+
+Connector routing solves automatic and guided paths together in the shared core
+router, using orthogonal-only visibility graphs unless polyline paths are present.
+Example opening awaits worker routing before replacing the workspace. Large
+views (over 200 connections) omit expensive crossing penalties and unifying
+preprocessing; see `connector-routing.md` for limits and measured timings.
+
+Boundary attachment allocation is shared core geometry. All movable endpoints on
+each component side are ordered by the opposite component and spaced together,
+including explicit-side endpoints. Named ports and manual routes reserve their
+positions. Routing sub-scenes retain the full view's attachment context so saved
+paths and diagram handles agree.
+
+`EndpointControls` renders screen-sized attachment handles at accepted route
+endpoints and emits a boundary location after drag or click/tap placement. It
+keeps previews local and cancels without mutation. The web connection composable
+uses canonical occurrence/connection commands and relationship reconnection;
+new port creation follows reconnection's view snapshots in the same history entry
+so those snapshots cannot overwrite the port. The opposite attachment is retained.
+
+Automatic endpoint geometry includes a pair-alignment step after side spacing.
+Facing sides with overlapping usable spans can share a coordinate for a straight
+horizontal or vertical route. The step respects neighbouring attachments, fixed
+ports, container policy and obstacle clearance; manual/guided geometry is excluded.
+It is shared by routing, projection and export and does not change layout positions.
+
+Agent diagram editing: `packages/core/src/agent-diagram.ts` defines the versioned
+additive patch and compiles it into canonical commands. It owns partial-update
+preservation and focused diagram projections. `apps/api/src/mcp-modeling.ts`
+registers guidance/schema resources and inspection/editing tools, authorizes each
+project access, runs optional layout/routing in the Node worker and commits with
+the repository's revision check. The Node runtime supplies ELK for layout.
+Dry runs use the same commands and processing without saving. Existing command
+and model formats remain supported; MCP search now returns bounded summaries
+and pagination metadata, and project responses add explicit write permission.
+
+The web Connect tool shows persistent source/target instructions above the canvas.
+The chosen source is outlined and named in the second step; eligible elements
+have a crosshair and hover outline. Node dragging is disabled while choosing
+endpoints. Change source restarts selection; Cancel, Escape or toggling Connect
+off exits without creating a relationship. Context-menu “Connect from here”
+enters the same target step. Relationship creation and the type picker retain
+the existing canonical command path.
+
+While the relationship picker is open, its highlighted connector uses the saved
+connection's accepted route and attachment handles. Hovering a type changes only
+notation. Dismissing the picker keeps that geometry; choosing a type preserves
+the existing connection rather than replacing it with fresh routing intent.
+Before the creation command finishes routing, no fallback preview route is drawn.
+
+
+OAuth login continuation is separate from project consent. The client request is
+validated before redirecting to the editor. Public consent metadata reveals the
+client name and scopes; project lists require a session. The login screen always
+lets the user choose an account or cancel, and all dismissal paths use the
+server-validated denial endpoint. Provider and email token payloads retain only
+an editor-local return location, validated by `login-return.ts`.
+
+Migration 0002 adds client grant metadata and hashed rotating refresh tokens.
+Existing client records remain intact. Refresh rotation and replay revocation run
+in a SQLite transaction; the grant is the shared revocation boundary for access
+and refresh tokens. Scope changes require fresh consent. Migration files are
+applied in order on startup and by the migration command.
+
+Current-view PNG and SVG exports share the diagram package's SVG renderer.
+The Export dialog also copies PNG as an image and SVG as plain-text markup.
+PNG clipboard writes start in the click handler with a promised Blob to preserve
+user activation during decoding. Clipboard failures leave download available and
+show an actionable error. These actions run locally without login. PNG output
+uses up to 2x resolution, capped at 8192 pixels on its longest side.
+
+Text edits grow affected occurrence boxes through canonical commands, before
+routing and within the same undo entry. Wrapping and font size use shared core
+metrics also consumed by the SVG renderer. Existing width and height are retained
+when sufficient; narrow boxes widen to reserve notation/caption space, then grow
+vertically for wrapped names. Element renames fit occurrences in every view;
+notes and text boxes fit on label edits. Manual geometry changes override fitting
+until the next changed label. Imports, view snapshots, images and junctions are
+not automatically fitted. Metrics are deterministic estimates, not browser font
+measurements; font substitution can still affect exact glyph bounds.
+
+Web appearance is a browser-local preference (`atlas-theme` in localStorage).
+The header switches between light and dark. Without a saved choice, the editor
+follows the system color scheme, including changes while open. Storage failures
+leave the switch usable for the current session. Theme tokens cover the editor,
+dialogs and canvas chrome; model fills, text styles and exported artifacts are
+independent of this preference. The embedded MCP app retains its host surface.
+
+Guided modeling uses shared `modeling.ts` command planners and bounded dependency
+traversal. New connected concepts and reused occurrences are validated as one
+atomic batch. `viewpoints.ts` owns editorial profiles and starting-pattern command
+planning; `modeling-help.ts` owns diagnostic locations, explanations and validated
+repair choices. Browser components own transient forms and exploration selection.
+Explorer maps are temporary projections; saving one creates a normal view with
+new occurrence IDs and existing model concept IDs. No persistent schema or API
+wire-format changes are required. Existing command/MCP callers use the same
+validator and can apply the generated command batches.
+
+
+Create-and-connect starting choices live in `connection-defaults.ts`; they are
+editorial preferences filtered through `permittedRelationships`, not new validity
+rules. `ConceptIcon` consumes the existing concept glyph registry, while
+`RelationshipPreview` consumes `edgeNotation` for the same line/marker choices as
+the diagram. Form drafts preserve user-entered names and valid explicit
+relationship choices across type and direction changes.
+
+Failed connector solves use `core/routing-fallback.ts` for bounded best-effort
+routing. It relaxes clearance, checkpoints and endpoint directions in stages,
+then ranks orthogonal paths permitting unavoidable shape crossings. Saved route
+intent remains intact; resolved geometry and an explanatory conflict message are
+committed through the same command/history path as strict routes. Future solves
+retry the original intent.
+
+GitHub login uses the existing provider state, PKCE, linking and session flow.
+`github-auth.ts` reads the authenticated GitHub user and verified primary email
+from fixed API endpoints; numeric user IDs provide stable provider subjects.
+Access tokens remain transient and are never saved. Google/Microsoft retain
+OIDC ID-token verification. Production credentials are runtime-only; explicit
+release configuration transfer is documented in `production-setup.md`.
+
+Email delivery is runtime I/O in `apps/api/src/mail.ts`, using Scaleway
+Transactional Email REST with a dedicated project-scoped secret. Auth owns token
+creation/expiry and deletes failed-send tokens. Provider bodies and credentials
+are not included in delivery errors. No SMTP transport or dependency remains.

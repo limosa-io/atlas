@@ -227,17 +227,60 @@ it("validates XML using the browser-compatible WASM schema engine", async () => 
   ).resolves.toBeUndefined();
   await expect(validateExchange("<model/>")).rejects.toThrow();
 });
-it("reconnects a relationship across views in one validated batch", async () => {
-  const { reconnectRelationship } =
-    await import("../packages/core/src/commands.js");
-  const m = sampleModel();
-  const updated = applyCommands(
-    m,
-    reconnectRelationship(m, m.relationships[0].id, "element-3", "element-4"),
-  );
-  expect(diagnostics(updated)).toEqual([]);
-  expect(updated.views[0].connections[0].source).toBe("node-3");
-});
+it.each(["guided", "manual"] as const)(
+  "reconnection resets %s routes across views and undo restores them",
+  async (mode) => {
+    const { reconnectRelationship } =
+      await import("../packages/core/src/commands.js");
+    const m = sampleModel();
+    const connection = m.views[0].connections[0];
+    connection.routing = {
+      mode,
+      style: "orthogonal",
+      points: [{ id: "pin", x: 200, y: 200 }],
+      label: { t: 0.4, dx: 12, dy: 20 },
+      resolved: [
+        { x: 0, y: 0 },
+        { x: 200, y: 200 },
+      ],
+      signature: "old",
+      source: { mode: "side", side: "left" },
+      target: { mode: "side", side: "right" },
+    };
+    const second = structuredClone(m.views[0]);
+    second.id = "second-view";
+    for (const n of second.nodes) n.id = `second-${n.id}`;
+    for (const c of second.connections) {
+      c.id = `second-${c.id}`;
+      c.source = `second-${c.source}`;
+      c.target = `second-${c.target}`;
+    }
+    m.views.push(second);
+    const history = new History(m);
+    const updated = history.apply(
+      reconnectRelationship(m, m.relationships[0].id, "element-3", "element-4"),
+    );
+    expect(diagnostics(updated)).toEqual([]);
+    for (const view of updated.views) {
+      const c = view.connections[0];
+      expect(c.source).toBe(
+        view.id === "second-view" ? "second-node-3" : "node-3",
+      );
+      expect(c.bendpoints).toEqual([]);
+      expect(c.routing).toMatchObject({
+        mode: "automatic",
+        points: [],
+        label: connection.routing.label,
+      });
+      expect(c.routing?.resolved).toBeUndefined();
+      expect(c.routing?.signature).toBeUndefined();
+      expect(c.routing?.source).toBeUndefined();
+    }
+    history.undo();
+    expect(history.model.views).toEqual(m.views);
+  },
+);
+
 it("keeps XML escapes, colors, nested notes and image assets recoverable", async () => {
   const { validateExchange } =
     await import("../packages/adapters/src/validate.js");

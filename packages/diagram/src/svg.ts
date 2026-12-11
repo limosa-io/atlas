@@ -3,13 +3,24 @@ import {
   presentationLegend,
   presentationStyle,
 } from "../../core/src/editor.js";
-import { label, type Model, type View } from "../../core/src/model.js";
+import {
+  label,
+  type Model,
+  type Point,
+  type View,
+} from "../../core/src/model.js";
 import {
   absolutePosition,
   isNestedConnection,
   orderedNodes,
 } from "../../core/src/nesting.js";
 import { connectionPath, pathLabel } from "../../core/src/routing-geometry.js";
+import {
+  bridgePath,
+  crossingGaps,
+  crossingGapRadius,
+  routeBounds,
+} from "./crossings.js";
 import { edgeNotation } from "./edge-notation.js";
 import { labelPositions } from "./labels.js";
 import { escapeXml, figureStyle, figureSvg, wrapText } from "./notation.js";
@@ -87,8 +98,18 @@ export function viewSvg(model: Model, view: View) {
       ) -
       minY +
       30;
-  const lines = view.connections
-    .filter((c) => !isNestedConnection(view, c))
+  const visibleConnections = view.connections.filter(
+    (c) => !isNestedConnection(view, c),
+  );
+  const bridges = new Map<string, Point[]>();
+  const gaps = crossingGaps(
+    visibleConnections.map((c) => ({
+      id: c.id,
+      points: connectionPath(view, c),
+    })),
+    bridges,
+  );
+  const lines = visibleConnections
     .map((c) => {
       const a = view.nodes.find((n) => n.id === c.source),
         b = view.nodes.find((n) => n.id === c.target);
@@ -106,6 +127,12 @@ export function viewSvg(model: Model, view: View) {
         ),
         pos = labels.get(c.id) ?? pathLabel(points, c.routing?.label);
       const id = `edge-${view.connections.indexOf(c)}`;
+      const holes = gaps.get(c.id) ?? [];
+      const bounds = routeBounds(points);
+      const region = `x="${bounds.x}" y="${bounds.y}" width="${bounds.width}" height="${bounds.height}"`;
+      const mask = holes.length
+        ? `<mask id="${id}-crossings" maskUnits="userSpaceOnUse" ${region}><rect ${region} fill="white"/>${holes.map((p) => `<circle cx="${p.x}" cy="${p.y}" r="${crossingGapRadius}" fill="black"/>`).join("")}</mask>`
+        : "";
       const triangle = `<path d="M1 1L11 6L1 11Z" fill="${n.endShape === "openTriangle" ? "white" : "#536477"}" stroke="#536477"/>`;
       const arrow = '<path d="M2 2L10 6L2 10" fill="none" stroke="#536477"/>';
       const start =
@@ -119,7 +146,7 @@ export function viewSvg(model: Model, view: View) {
             .filter(Boolean)
             .join(" ")
         : (c.label ?? "");
-      return `<defs><marker id="${id}-end" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">${n.endShape === "arrow" ? arrow : triangle}</marker><marker id="${id}-start" viewBox="0 0 14 12" refX="1" refY="6" markerWidth="12" markerHeight="10" orient="auto">${start}</marker></defs><polyline points="${points.map((p) => `${p.x},${p.y}`).join(" ")}" fill="none" stroke="#536477" stroke-width="1.4"${n.dash ? ` stroke-dasharray="${n.dash}"` : ""}${n.end ? ` marker-end="url(#${id}-end)"` : ""}${n.start ? ` marker-start="url(#${id}-start)"` : ""}/>${text ? `<text x="${pos.x}" y="${pos.y}" text-anchor="middle" dominant-baseline="central" font-size="11" font-family="sans-serif" fill="#243443" stroke="white" stroke-width="5" paint-order="stroke">${esc(text)}</text>` : ""}`;
+      return `<defs>${mask}<marker id="${id}-end" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">${n.endShape === "arrow" ? arrow : triangle}</marker><marker id="${id}-start" viewBox="0 0 14 12" refX="1" refY="6" markerWidth="12" markerHeight="10" orient="auto">${start}</marker></defs><path${holes.length ? ` mask="url(#${id}-crossings)"` : ""} d="${bridgePath(points, bridges.get(c.id))}" fill="none" stroke="#536477" stroke-width="1.4"${n.dash ? ` stroke-dasharray="${n.dash}"` : ""}${n.end ? ` marker-end="url(#${id}-end)"` : ""}${n.start ? ` marker-start="url(#${id}-start)"` : ""}/>${text ? `<text x="${pos.x}" y="${pos.y}" text-anchor="middle" dominant-baseline="central" font-size="11" font-family="sans-serif" fill="#243443" stroke="white" stroke-width="5" paint-order="stroke">${esc(text)}</text>` : ""}`;
     })
     .join("");
   const containers = new Set(

@@ -70,7 +70,7 @@ export function diagnostics(model: Model): Diagnostic[] {
         add(
           "viewpoint-guidance",
           n.id,
-          "This concept is outside the selected layer guidance profile.",
+          "This concept is outside the selected viewpoint guidance profile.",
           "warning",
         );
       if (n.elementId && !elements.has(n.elementId))

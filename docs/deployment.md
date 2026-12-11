@@ -8,7 +8,7 @@ Run one backend instance on a host with a persistent local filesystem. SQLite us
 npm ci
 npm run build
 cp .env.production.example .env.production
-# Replace the URL, sender and secret; configure optional login providers and SMTP.
+# Replace the URL, sender and secret; configure optional login providers and Scaleway Transactional Email.
 NODE_ENV=production npm run migrate
 NODE_ENV=production npm start
 ```
@@ -62,3 +62,28 @@ Restore checks SQLite integrity and foreign keys before copying. The integration
 `GET /api/health` is the readiness endpoint. Monitor disk space and backup age. Model versions and mutation records currently have no automatic retention policy; size the volume and archive deliberately. Logs exclude authorization headers, cookies, request bodies and query strings. Do not enable body logging at the proxy.
 
 Authentication and OAuth routes are rate limited. XML rejects DTDs/entities, and ZIP extraction is bounded by size, entry count and path checks. Imported markup is never mounted as HTML. Expensive MCP analysis and conversion run in bounded worker threads.
+
+
+OAuth renewal uses migration `0002.sql`, applied automatically on startup (or by
+`npm run migrate`). It adds client grant metadata and refresh-token storage while
+preserving existing accounts, clients and grants. Include the migrations directory
+in the deployment and take the normal database backup before upgrading. Existing
+clients must register with `refresh_token` support to receive refresh tokens.
+
+## Prepared Scaleway deployment
+
+See [the single-instance runbook](../deploy/scaleway/README.md) and its standalone
+Compose/Caddy configuration. It uses a prebuilt image, private backend port,
+persistent SQLite, automatic HTTPS, compression and hashed-asset caching on one
+DEV1-S. It includes cost assumptions, resource budgets, backup mounts and manual
+upgrade/recovery steps. It is not combined with the root development Compose file.
+Production is provisioned explicitly; application releases now deploy automatically
+from `main`. See [production operations](operations.md).
+
+The planned public origin is `https://atlas.limosa.io`. The Scaleway directory now
+includes stateful Terraform provisioning and explicitly invoked release scripts.
+They preserve SQLite volumes and session secrets, back up before updates and skip
+unchanged releases. See the runbook for Terraform state ownership, optional DNS,
+small-instance configuration and the remaining off-host-backup requirement.
+
+Follow [production setup](production-setup.md) to fill `.env.production` and transfer it with the first release. Subsequent releases reuse the server file unless `--env-file` is explicitly supplied.

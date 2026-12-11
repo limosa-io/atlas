@@ -36,3 +36,14 @@ Thumbs.db
 # Python development environments
 .venv/
 __pycache__/
+
+# Deployment state and operator configuration
+**/.terraform/
+*.tfstate*
+*.tfplan
+*.tfvars
+!*.tfvars.example
+deploy/scaleway/runtime.env
+
+# Deployment private keys and bootstrap operator credentials
+deploy/scaleway/operator/

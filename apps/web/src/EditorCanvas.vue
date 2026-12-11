@@ -8,15 +8,16 @@ import {
   type FlowEvents,
   type Node,
 } from "@vue-flow/core";
-import type { Point, Port } from "../../../packages/core/src/model.js";
+import type { Point, Port, Routing } from "../../../packages/core/src/model.js";
 import ArchiEdge from "../../../packages/diagram/src/ArchiEdge.vue";
 import ArchiNode from "../../../packages/diagram/src/ArchiNode.vue";
 import ConnectionAnchor from "../../../packages/diagram/src/ConnectionAnchor.vue";
-defineProps<{
+const props = defineProps<{
   nodes: Node[];
   edges: Edge[];
   gridSize?: number;
   snapToGrid: boolean;
+  connecting?: boolean;
   isValidConnection: (connection: Connection) => boolean;
 }>();
 const emit = defineEmits<{
@@ -26,6 +27,7 @@ const emit = defineEmits<{
   paneContextMenu: [event: FlowEvents["paneContextMenu"]];
   moveStart: [event: FlowEvents["moveStart"]];
   nodeClick: [event: FlowEvents["nodeClick"]];
+  touchNodeSelect: [id: string];
   nodeDoubleClick: [event: FlowEvents["nodeDoubleClick"]];
   selectionEnd: [event: FlowEvents["selectionEnd"]];
   edgeClick: [event: FlowEvents["edgeClick"]];
@@ -38,6 +40,8 @@ const emit = defineEmits<{
   edgeUpdate: [event: FlowEvents["edgeUpdate"]];
   edgeUpdateEnd: [event: FlowEvents["edgeUpdateEnd"]];
 
+  connectExisting: [id: string];
+  quickConnect: [id: string, side: Port["side"]];
   rename: [id: string, value: string];
   portMove: [
     id: string,
@@ -45,6 +49,16 @@ const emit = defineEmits<{
   ];
   portAdd: [id: string, port: { side: Port["side"]; offset: number }];
   resize: [id: string, event: unknown];
+  endpointMove: [
+    id: string,
+    event: {
+      end: "source" | "target";
+      nodeId: string;
+      side: Port["side"];
+      offset: number;
+    },
+  ];
+  labelChange: [id: string, label: Routing["label"]];
   routeEdit: [
     id: string,
     event:
@@ -52,9 +66,38 @@ const emit = defineEmits<{
       | { kind: "path"; points: Point[] },
   ];
 }>();
+let touchStart: { x: number; y: number } | undefined;
+function startTouch(event: TouchEvent) {
+  const touch = event.touches[0];
+  touchStart =
+    props.connecting && event.touches.length === 1 && touch
+      ? { x: touch.clientX, y: touch.clientY }
+      : undefined;
+}
+function endTouch(event: TouchEvent) {
+  const start = touchStart;
+  touchStart = undefined;
+  const touch = event.changedTouches[0];
+  if (
+    !props.connecting ||
+    !start ||
+    !touch ||
+    Math.hypot(touch.clientX - start.x, touch.clientY - start.y) > 8
+  )
+    return;
+  const node = (event.target as Element).closest<HTMLElement>(
+    ".vue-flow__node",
+  );
+  if (!node?.dataset.id) return;
+  // Use the tap itself; browsers can suppress synthesized clicks on rapid taps.
+  event.preventDefault();
+  emit("touchNodeSelect", node.dataset.id);
+}
 </script>
 <template>
   <VueFlow
+    @touchstart.capture="startTouch"
+    @touchend.capture="endTouch"
     @selectionContextMenu="emit('selectionContextMenu', $event)"
     @nodeContextMenu="emit('nodeContextMenu', $event)"
     @edgeContextMenu="emit('edgeContextMenu', $event)"
@@ -75,6 +118,7 @@ const emit = defineEmits<{
     :nodes="nodes"
     :edges="edges"
     :snap-to-grid="snapToGrid"
+    :zoom-on-double-click="!connecting"
     :snap-grid="[gridSize ?? 10, gridSize ?? 10]"
     :is-valid-connection="isValidConnection"
     :min-zoom="0.15"
@@ -88,6 +132,8 @@ const emit = defineEmits<{
     ><template #node-archimate="props"
       ><ArchiNode
         v-bind="props"
+        @connect-existing="emit('connectExisting', props.id)"
+        @quick-connect="emit('quickConnect', props.id, $event)"
         @rename="emit('rename', props.id, $event)"
         @port-move="emit('portMove', props.id, $event)"
         @port-add="emit('portAdd', props.id, $event)"
@@ -95,11 +141,13 @@ const emit = defineEmits<{
     ><template #edge-archimate="props"
       ><ArchiEdge
         v-bind="props"
+        @label-change="emit('labelChange', props.id, $event)"
+        @endpoint-move="emit('endpointMove', props.id, $event)"
         @route-edit="emit('routeEdit', props.id, $event)" /></template
     ><Background
       :gap="gridSize ?? 10"
       :size="1"
-      pattern-color="#d9dfe4" /><Controls
+      pattern-color="var(--grid)" /><Controls
       position="bottom-left"
       :show-interactive="false"
   /></VueFlow>

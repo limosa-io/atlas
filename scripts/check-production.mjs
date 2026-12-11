@@ -42,8 +42,9 @@ for (const root of ["dist/web", "dist/mcp"]) {
         for (const secret of [
           "SESSION_SECRET",
           "GOOGLE_CLIENT_SECRET",
+          "GITHUB_CLIENT_SECRET",
           "MICROSOFT_CLIENT_SECRET",
-          "SMTP_URL",
+          "SCW_TEM_SECRET_KEY",
           "production-smoke-test-secret",
         ])
           if (body.includes(secret))

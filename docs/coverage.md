@@ -16,7 +16,7 @@ Language target: ArchiMate 3.2, publication C226. Exchange schema: Open Group Mo
 | Local persistence and recovery                                          | IndexedDB projects, assets in source, active recovery                               | Desktop/mobile reload tests; denied-storage recovery message test                                               |
 | Commands and history                                                    | Atomic batches, undo/redo, deletion impact, copy, reconnect                         | Unit tests; remote revisions clear old history                                                                  |
 | Cloud storage                                                           | SQLite migrations, versions, BLOB assets, revision checks                           | Owner isolation, stale-write rollback, restart and backup tests                                                 |
-| Authentication                                                          | Microsoft/Google code+PKCE, explicit linking, single-use magic links                | Magic link expiry/reuse, CSRF, config errors tested; real providers/SMTP await credentials                      |
+| Authentication                                                          | Microsoft/Google code+PKCE, explicit linking, single-use magic links                | Magic link expiry/reuse, CSRF, config errors tested; real providers/Scaleway mail await credentials                      |
 | MCP                                                                     | Official SDK + Fastify adapter, OAuth PKCE, project scopes, tools                   | OAuth exchange/revocation and HTTP tool tests; remote mutations revision checked                                |
 | MCP App                                                                 | Shared renderer, tool-mediated inspection and subset of edits                       | Protocol-host browser test; real host acceptance outstanding                                                    |
 | Responsive workbench                                                    | Desktop panes, phone/tablet drawers, touch alternatives                             | Playwright desktop and phone; phone uses Chromium touch emulation, not real iOS hardware                        |
@@ -28,9 +28,98 @@ Language target: ArchiMate 3.2, publication C226. Exchange schema: Open Group Mo
 - Review the authored per-concept glyphs and relationship markers against authorized normative notation.
 - Verify edited exports in Archi and representative BlueDolphin/Bizzdesign installations.
 - Expand lossless preservation for images, vendor extensions and advanced styles.
-- Exercise real Google/Microsoft accounts, SMTP delivery and a real MCP Apps host with production URLs.
+- Exercise real Google/Microsoft accounts, Scaleway REST email delivery and a real MCP Apps host with production URLs.
 - Verify physical touch devices and sustained large-model editing performance.
 
 These items prevent claiming the entire first-release acceptance plan is complete.
 
 See [current editor features](editor-feature-status.md) for implemented editing controls, interoperability limits and current verification results.
+
+## Automatic layout
+
+The web editor offers relationship flow (with direction), grid, and ArchiMate
+layers in the Auto layout button’s options dropdown and the Tools layout preview.
+The main button applies the chosen strategy; the attached arrow opens strategy
+and direction settings. Escape and clicking outside dismiss the dropdown. All use shared core processing;
+preview can target selected occurrences, and applying a layout supports undo.
+Layer layout uses the canonical element classification, preserving occurrence IDs
+and nesting. It stacks Strategy, Business, Application, Technology (including
+physical elements), Implementation & Migration, then other objects. Motivation
+is placed alongside the stack. Notes, frames, junctions and unknown types fall
+in the other-objects band. Empty bands take no space. Locked siblings stay fixed;
+movable objects are placed beside fixed siblings.
+
+Reference target: [ArchiMate 3.2, Chapter 3, Language Structure](https://pubs.opengroup.org/architecture/archimate32-doc/chap03.html),
+Core and Full Frameworks. The official text could not be accessed on 2026-12-10.
+Exact band order, spacing and the placement of non-core objects are editor
+conventions, not verified normative layout requirements. This feature does not
+establish formal specification conformance or vendor interoperability.
+
+The twenty-model example catalog has 41 views with distinct opening architectures,
+complete element/relationship view coverage, canonical validation and both XML
+round-trip checks. Nineteen models pass pinned XSD validation; sustainable manufacturing uses
+ValueStream, which the pinned schema rejects. Desktop and mobile gallery tests pass for opening all twenty models and their source context, routing persistence, search, reload and empty results;
+see [examples](examples.md).
+
+Local-file checks cover native-picker sequencing, cancellation, denied permission,
+conversion failure, failed-write cleanup, input fallback and download behavior.
+Browser tests exercise native API doubles for import and all six export formats,
+and real file-input/download flows at desktop and mobile viewport sizes. Native
+OS dialogs and filesystem permission prompts need manual checks on actual target
+browsers; Chromium mobile emulation does not establish Safari or Firefox support.
+
+Connector routing correction (2026-12-10): shared libavoid solves now cover the
+identity/access screenshot regression, endpoint direction, shape clearance and
+parallel automatic attachments. Example opening saves accepted worker geometry.
+Node grid timings were refreshed in `routing-benchmark.json`; prior browser
+performance figures above predate this change. Crossing optimization is heuristic
+and reduced above 200 connections; see `connector-routing.md`. No additional
+ArchiMate conformance or external-tool interoperability claim is made.
+
+Endpoint interaction: actual-route handles support drag and click/tap placement,
+boundary previews, cancellation and atomic undo. Desktop/mobile browser coverage
+includes touch taps and reload; the legacy reconnection test uses visible handles
+and verifies unsupported relationship drops leave the original intact.
+
+MCP agent workflows (2026-12-10): versioned compact patches compile to canonical
+commands; focused reads, relationship options, schema resources, dry-run layout
+and revision-checked writes have HTTP integration tests. Patch tests cover partial
+field preservation, invalid references, atomic rejection and internal Archi XML
+round trips. The app's host simulator covers write permissions, compact results,
+selection context and stale responses. These tests do not establish compatibility
+with a deployed ChatGPT/Claude host. No new ArchiMate semantics are introduced;
+the existing matrix and command diagnostics remain authoritative for this editor.
+The Open Group specification URLs were inaccessible during this review; C226
+normative verification remains outstanding.
+
+Business Role glyph clipping: its end arcs use explicit elliptical radii to stay
+inside the shared 28 × 24 viewport, including stroke padding. This geometry fix
+applies to palette, canvas and export rendering; it does not establish normative
+notation conformance.
+
+Location glyph clipping: the pin uses a semicircular top and inset tip, keeping
+the complete outline and inner ring within the shared icon viewport.
+
+Interaction glyph: replaced the two rectangular halves with two semicircles and
+a vertical gap, checked visually against the Business Interaction notation on
+page 7 of The Open Group’s [ArchiMate 3.2 reference cards (N221, Chinese edition)](https://www.opengroup.org.cn/sites/default/files/N221C_%E6%97%A0%E6%B0%B4%E5%8D%B0%E7%89%88.pdf).
+Application and Technology Interaction use the same symbol on pages 8 and 10;
+all three concepts reuse this shared glyph. This
+focused reference-card check does not complete the broader C226 notation review.
+
+
+OAuth flow verification: automated checks cover anonymous client details without
+project disclosure, explicit account choice, login/consent cancellation, dynamic
+registration metadata, form-encoded code exchange, refresh rotation/replay and
+revocation, version-one database upgrade, editor-local return validation, email
+continuation, and a provider callback with a locally signed test ID token. These
+checks use a mocked provider and mail transport; real Google/Microsoft accounts,
+Scaleway REST email delivery and remote MCP-client acceptance still need deployment checks.
+
+Guided modeling update (2026-12-10): create-and-connect, eleven editorial viewpoint
+profiles with starting patterns, bounded interactive dependency exploration and
+previewed diagnostic repairs reuse canonical validation. Normative C226 review
+remains outstanding; the official Chapter 5 and Chapter 14 pages were inaccessible
+in this session. Reachability is not formal derivation. The temporary dependency
+map includes element-to-element relationships only; ordinary model data retains
+all supported endpoint kinds. See editor-feature-status.md for behavior and limits.

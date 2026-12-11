@@ -6,9 +6,9 @@
 
 **The enterprise architect’s workbench.**
 
-Limosa Atlas is a browser-based architecture modeling tool from [Limosa](https://limosa.io). Import an existing model, explore the relationships between business, applications and technology, and edit multiple views of the same architecture.
+Limosa Atlas is a browser-based ArchiMate editor from [Limosa](https://limosa.io). Model your enterprise architecture, explore dependencies and create clear diagrams. Import existing models and export ArchiMate Model Exchange files for import into tools such as Bizzdesign, BlueDolphin and Archi.
 
-Local editing works without an account. Projects stay in your browser until you explicitly save them to the optional cloud backend. Authenticated Model Context Protocol (MCP) tools let compatible assistants work with cloud projects.
+Start modeling immediately, without an account. Keep projects local, or save them to the cloud and work with AI assistants through authenticated Model Context Protocol (MCP) tools.
 
 ![Limosa Atlas architecture editor](docs/images/editor.png)
 
@@ -16,13 +16,13 @@ Local editing works without an account. Projects stay in your browser until you 
 
 - Import ArchiMate Model Exchange XML and native Archi models, including supported ZIP archives.
 - Build views from shared elements and relationships. Rename an element once and update its occurrences across views.
-- Connect elements with relationship choices filtered by the pinned Archi 3.2 rules. Inspect model diagnostics and invalid imported relationships.
+- Connect elements with guided ArchiMate relationship choices and identify modeling issues with built-in diagnostics.
 - Arrange diagrams with automatic layout, editable connector routes, grouping, nesting, notes and images.
 - Use undo/redo, copy/paste, duplication, keyboard controls and presentation options.
 - Export exchange XML, native Archi models, SVG/PNG diagrams and Editor JSON backups.
 - Reopen local projects from browser storage, or explicitly upload them for cloud storage and scoped MCP access.
 
-Atlas is under active development. See [current features](docs/editor-feature-status.md), [format compatibility](docs/compatibility.md) and [coverage](docs/coverage.md) for supported behavior and known gaps.
+Explore [current features](docs/editor-feature-status.md), [format compatibility](docs/compatibility.md) and [coverage](docs/coverage.md).
 
 ## Run locally
 
@@ -49,15 +49,11 @@ Elements belong to the model; views contain occurrences of those elements. Remov
 
 Use **Shift** to select multiple elements, **Ctrl/Cmd+C** and **V** to copy and paste, **Ctrl/Cmd+D** to duplicate, and **Ctrl/Cmd+Z** to undo. Grouping, nesting and routing have dedicated guides linked below.
 
-Browser storage can be cleared or denied. Export **Editor JSON** for a full-fidelity backup of the editor’s model. Keep original source files when exchanging models with other tools.
+Export **Editor JSON** to back up your complete project independently of browser storage.
 
-## Compatibility and status
+## Model exchange
 
-Atlas targets ArchiMate 3.2, but is **not certified as conformant**. Relationship choices use a pinned matrix from Archi; exact notation and formal language conformance still require independent review. The normative C226 specification was not available during the initial implementation. See [rule provenance](fixtures/archi-rules/README.md).
-
-Exchange exports are checked against pinned official XSDs. Passing schema validation does not prove semantic conformance or interoperability. Re-imports into Archi, BlueDolphin and Bizzdesign have not been verified.
-
-An unchanged model can retain its original same-format source. Edited exports rebuild supported content and may omit vendor extensions, multilingual details, image data or styles. The editor asks for acknowledgement when exporting with known limitations. Read [format compatibility](docs/compatibility.md) before using it for production model exchange.
+Work with ArchiMate 3.2 concepts and exchange models using standard Model Exchange XML or native Archi files. Export SVG and PNG diagrams for presentations, and Editor JSON for complete editor backups. See [format compatibility](docs/compatibility.md) for format details and tool-specific limitations.
 
 ## Cloud storage and MCP
 
@@ -69,7 +65,7 @@ The embedded MCP editor can view, inspect, rename and move model elements, and a
 - [Connect an MCP client](docs/mcp.md)
 - [Deploy, back up and restore](docs/deployment.md)
 
-Deploy one backend instance with persistent local storage. SQLite WAL is not intended for a shared network filesystem or multiple independently scaled backend instances. Production requires HTTPS and a strong session secret. Provider sign-in, email delivery and production hosting require their own deployment checks.
+Self-host with one backend instance and persistent SQLite storage. Configure HTTPS and a strong session secret for production; see the deployment guide above.
 
 ## Development and validation
 

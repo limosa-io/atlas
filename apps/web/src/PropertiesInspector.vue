@@ -9,7 +9,7 @@ import {
   Trash2,
   X,
 } from "lucide-vue-next";
-import { computed, ref, toRef } from "vue";
+import { computed, onBeforeUnmount, ref, toRef, watch } from "vue";
 import {
   reconnectRelationship,
   type Command,
@@ -26,6 +26,8 @@ import {
   dissolveContainer,
 } from "../../../packages/core/src/nesting.js";
 import { permittedRelationships } from "../../../packages/core/src/relationships.js";
+import { conceptHints } from "../../../packages/core/src/modeling-help.js";
+import ViewpointGuide from "./ViewpointGuide.vue";
 import PortInspector from "./PortInspector.vue";
 import RoutingInspector from "./RoutingInspector.vue";
 import { plain, useEditor } from "./store";
@@ -50,10 +52,43 @@ const props = defineProps<{
   setRouting: (id: string, routing: Routing) => void;
   rerouteView: () => void;
 }>();
-const emit = defineEmits<{ dialog: [name: string] }>();
+const emit = defineEmits<{
+  dialog: [name: string];
+  createConnected: [id: string];
+  relationshipLabelPreview: [draft: { id: string; value: string } | undefined];
+}>();
 const { selectedNode, selectedElement, connection, relationship } =
   useSelection(store, toRef(props, "selectedEdge"));
 const apply = props.apply;
+let labelDraft: { id: string; value: string } | undefined;
+function previewRelationshipLabel(value: string) {
+  if (!relationship.value) return;
+  labelDraft = { id: relationship.value.id, value };
+  emit("relationshipLabelPreview", labelDraft);
+}
+function clearLabelPreview() {
+  labelDraft = undefined;
+  emit("relationshipLabelPreview", undefined);
+}
+async function commitRelationshipLabel(value: string) {
+  const r = relationship.value;
+  if (!r) return;
+  const draft = labelDraft;
+  try {
+    if (value !== label(r))
+      await apply([
+        {
+          type: "putRelationship",
+          relationship: { ...plain(r), labels: { ...r.labels, en: value } },
+        },
+      ]);
+  } finally {
+    if (labelDraft === draft) clearLabelPreview();
+  }
+}
+watch(() => relationship.value?.id, clearLabelPreview);
+onBeforeUnmount(clearLabelPreview);
+
 const propertyName = ref(""),
   propertyValue = ref("");
 const elementViews = computed(() =>
@@ -335,7 +370,17 @@ const parentChoices = computed(() =>
         @change="apply"
       />
       <template v-if="selectedElement"
-        ><h3>Model properties</h3>
+        ><details
+          v-if="conceptHints[selectedElement.type]"
+          class="concept-help"
+        >
+          <summary>When to use {{ humanize(selectedElement.type) }}</summary>
+          <p>{{ conceptHints[selectedElement.type] }}</p>
+        </details>
+        <button @click="emit('createConnected', selectedNode.id)">
+          Create connected element…
+        </button>
+        <h3>Model properties</h3>
         <div
           class="property-row"
           v-for="(value, key) in selectedElement.properties"
@@ -408,9 +453,12 @@ const parentChoices = computed(() =>
     /></template>
     <template v-else-if="connection && relationship"
       ><h3>{{ humanize(relationship.type) }}</h3>
+      <button @click="inspector = false">
+        Move connection points on canvas
+      </button>
       <p class="muted">
-        Drag either endpoint to another box to reconnect. Unsupported
-        connections leave the original unchanged.
+        Drag a round endpoint handle to a component edge, or click the handle
+        then choose a point. Escape cancels the move.
       </p>
       <label
         >Relationship type<select
@@ -549,19 +597,11 @@ const parentChoices = computed(() =>
       <label
         >Relationship label<input
           :value="label(relationship)"
+          @input="
+            previewRelationshipLabel(($event.target as HTMLInputElement).value)
+          "
           @change="
-            apply([
-              {
-                type: 'putRelationship',
-                relationship: {
-                  ...plain(relationship!),
-                  labels: {
-                    ...relationship!.labels,
-                    en: ($event.target as HTMLInputElement).value,
-                  },
-                },
-              },
-            ])
+            commitRelationshipLabel(($event.target as HTMLInputElement).value)
           "
       /></label>
       <RoutingInspector
@@ -643,6 +683,11 @@ const parentChoices = computed(() =>
             <dd>ArchiMate 3.2</dd>
           </div>
         </dl>
+        <ViewpointGuide
+          :model="store.model"
+          :view="store.view"
+          @change="apply"
+        />
         <button @click="analysis()">
           <Activity :size="15" />Analyze model
         </button>

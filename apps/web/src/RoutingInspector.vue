@@ -233,7 +233,18 @@ function reorder(index: number, delta: number) {
       </button>
     </div>
     <details>
-      <summary>Label position</summary>
+      <summary>
+        Label position · {{ intent.label ? "Manual" : "Automatic" }}
+      </summary>
+      <p class="muted">
+        Drag the label on the canvas, or use these position controls.
+      </p>
+      <button
+        :disabled="!intent.label"
+        @click="emit('change', { ...intent, label: undefined })"
+      >
+        Reset label to automatic
+      </button>
       <label
         >Along route (%)<input
           type="number"
@@ -303,7 +314,7 @@ function reorder(index: number, delta: number) {
   min-width: 0;
   margin: 0;
   padding: 10px;
-  border: 1px solid #d5dce2;
+  border: 1px solid var(--border);
   border-radius: 5px;
 }
 .routing-point legend {
@@ -316,8 +327,8 @@ function reorder(index: number, delta: number) {
   gap: 6px;
 }
 .routing-conflict {
-  color: #a73535;
-  background: #fbeceb;
+  color: var(--danger);
+  background: var(--error-bg);
   padding: 10px;
   font-size: 12px;
 }

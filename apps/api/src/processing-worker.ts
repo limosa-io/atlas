@@ -1,3 +1,8 @@
+import { createRequire } from "node:module";
+import type { ELK } from "elkjs/lib/elk-api.js";
+const Elk = createRequire(import.meta.url)(
+  "elkjs/lib/elk.bundled.js",
+) as new () => ELK;
 import { parentPort, workerData } from "node:worker_threads";
 import {
   initializeRouter,
@@ -9,6 +14,7 @@ import {
 } from "../../../packages/processing/src/index.js";
 try {
   const result = await processOperation(workerData as ProcessingRequest, {
+    layoutEngine: () => new Elk(),
     route: async (model) => {
       await initializeRouter();
       return routeModel(model);

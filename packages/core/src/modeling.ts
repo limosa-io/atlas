@@ -1,0 +1,261 @@
+import { applyCommands, type Command } from "./commands.js";
+import { absolutePosition } from "./nesting.js";
+import { growForText } from "./text-sizing.js";
+import { permittedRelationships } from "./relationships.js";
+import { uid, type Model, type Point, type View, type Port } from "./model.js";
+
+export type ConnectionSide = Port["side"];
+const oppositeSide: Record<ConnectionSide, ConnectionSide> = {
+  top: "bottom",
+  bottom: "top",
+  left: "right",
+  right: "left",
+};
+
+/** A single semantic edit, shared by browser and programmatic callers. */
+export function createConnected(
+  model: Model,
+  request: {
+    viewId: string;
+    sourceOccurrence: string;
+    targetType?: string;
+    targetId?: string;
+    name?: string;
+    relationshipType: string;
+    reverse?: boolean;
+    position?: Point;
+    placementSide?: ConnectionSide;
+  },
+) {
+  const view = model.views.find((v) => v.id === request.viewId);
+  const source = view?.nodes.find((n) => n.id === request.sourceOccurrence);
+  if (!view || !source?.elementId)
+    throw Error("Choose a model element in the current view.");
+  const existing =
+    request.targetId && model.elements.find((e) => e.id === request.targetId);
+  if (request.targetId && !existing)
+    throw Error("The selected element no longer exists.");
+  if (!existing && (!request.targetType || !request.name?.trim()))
+    throw Error("Choose a type and enter a name.");
+  const element = existing || {
+    id: uid(),
+    type: request.targetType!,
+    labels: { en: request.name!.trim() },
+    documentation: {},
+    properties: {},
+  };
+  const candidate = existing
+    ? model
+    : { ...model, elements: [...model.elements, element] };
+  const [a, b] = request.reverse
+    ? [element.id, source.elementId]
+    : [source.elementId, element.id];
+  if (
+    !permittedRelationships(candidate, a, b).includes(request.relationshipType)
+  )
+    throw Error("This relationship is not permitted for these elements.");
+  const origin = absolutePosition(view, source.id);
+  const node = {
+    id: uid(),
+    kind: "element" as const,
+    elementId: element.id,
+    x: origin.x + source.width + 100,
+    y: origin.y,
+    width: /Junction$/.test(element.type) ? 24 : 200,
+    height: /Junction$/.test(element.type) ? 24 : 84,
+    style: {},
+  };
+  growForText(candidate, node);
+  const side = request.placementSide;
+  if (side) {
+    node.x = origin.x + (source.width - node.width) / 2;
+    node.y = origin.y + (source.height - node.height) / 2;
+    if (side === "left") node.x = origin.x - node.width - 100;
+    if (side === "right") node.x = origin.x + source.width + 100;
+    if (side === "top") node.y = origin.y - node.height - 100;
+    if (side === "bottom") node.y = origin.y + source.height + 100;
+    // Move outward past occupied space, preserving alignment and all existing nodes.
+    const obstacles = view.nodes.map((n) => ({
+      ...n,
+      ...absolutePosition(view, n.id),
+    }));
+    for (let i = 0; i <= obstacles.length; i++) {
+      const hit = obstacles.find(
+        (n) =>
+          node.x < n.x + n.width + 24 &&
+          node.x + node.width + 24 > n.x &&
+          node.y < n.y + n.height + 24 &&
+          node.y + node.height + 24 > n.y,
+      );
+      if (!hit) break;
+      if (side === "left") node.x = hit.x - node.width - 100;
+      if (side === "right") node.x = hit.x + hit.width + 100;
+      if (side === "top") node.y = hit.y - node.height - 100;
+      if (side === "bottom") node.y = hit.y + hit.height + 100;
+    }
+  } else if (request.position) Object.assign(node, request.position);
+  const relationship = {
+    id: uid(),
+    type: request.relationshipType,
+    source: a,
+    target: b,
+    labels: {},
+    documentation: {},
+    properties: {},
+  };
+  const commands: Command[] = [
+    ...(!existing ? [{ type: "putElement" as const, element }] : []),
+    { type: "putOccurrence", viewId: view.id, node },
+    { type: "putRelationship", relationship },
+    {
+      type: "putConnection",
+      viewId: view.id,
+      connection: {
+        id: uid(),
+        source: request.reverse ? node.id : source.id,
+        target: request.reverse ? source.id : node.id,
+        relationshipId: relationship.id,
+        ...(side
+          ? {
+              routing: {
+                mode: "automatic" as const,
+                style: "orthogonal" as const,
+                points: [],
+                source: {
+                  mode: "side" as const,
+                  side: request.reverse ? oppositeSide[side] : side,
+                },
+                target: {
+                  mode: "side" as const,
+                  side: request.reverse ? side : oppositeSide[side],
+                },
+              },
+            }
+          : {}),
+        bendpoints: [],
+        style: {},
+      },
+    },
+  ];
+  applyCommands(model, commands);
+  return { commands, occurrenceId: node.id };
+}
+
+export type ExploreOptions = {
+  root: string;
+  direction: "incoming" | "outgoing" | "both";
+  depth: number;
+  relationshipType?: string;
+  collapsed?: string[];
+  limit?: number;
+};
+/** Bounded graph traversal. This does not derive ArchiMate relationships. */
+export function exploreDependencies(model: Model, options: ExploreOptions) {
+  const ids = new Set(model.elements.map((e) => e.id));
+  if (!ids.has(options.root))
+    return {
+      elements: [] as string[],
+      relationships: [] as string[],
+      depths: {} as Record<string, number>,
+      parents: {} as Record<string, { element: string; relationship: string }>,
+      truncated: false,
+    };
+  const limit = Math.max(
+    1,
+    Math.min(150, Math.floor(options.limit ?? 100) || 100),
+  );
+  const depth = Math.max(0, Math.min(6, Math.floor(options.depth) || 0));
+  const collapsed = new Set(options.collapsed);
+  const depths: Record<string, number> = Object.create(null);
+  depths[options.root] = 0;
+  const parents: Record<string, { element: string; relationship: string }> =
+    Object.create(null);
+  const queue = [options.root];
+  let truncated = false;
+  const adjacency = new Map<
+    string,
+    { element: string; relationship: string }[]
+  >();
+  const relations = model.relationships.filter(
+    (r) =>
+      ids.has(r.source) &&
+      ids.has(r.target) &&
+      (!options.relationshipType || r.type === options.relationshipType),
+  );
+  const add = (a: string, b: string, r: string) => {
+    const edges = adjacency.get(a) ?? [];
+    edges.push({ element: b, relationship: r });
+    adjacency.set(a, edges);
+  };
+  for (const r of relations) {
+    if (options.direction !== "incoming") add(r.source, r.target, r.id);
+    if (options.direction !== "outgoing") add(r.target, r.source, r.id);
+  }
+  for (let i = 0; i < queue.length; i++) {
+    const id = queue[i];
+    if (depths[id] >= depth || collapsed.has(id)) continue;
+    for (const edge of adjacency.get(id) ?? []) {
+      if (Object.hasOwn(depths, edge.element)) continue;
+      if (queue.length >= limit) {
+        truncated = true;
+        continue;
+      }
+      depths[edge.element] = depths[id] + 1;
+      parents[edge.element] = { element: id, relationship: edge.relationship };
+      queue.push(edge.element);
+    }
+  }
+  return {
+    elements: queue,
+    relationships: relations
+      .filter(
+        (r) =>
+          Object.hasOwn(depths, r.source) && Object.hasOwn(depths, r.target),
+      )
+      .map((r) => r.id),
+    depths,
+    parents,
+    truncated,
+  };
+}
+
+export function explorationView(
+  model: Model,
+  options: ExploreOptions,
+  name = "Dependency exploration",
+): View {
+  const graph = exploreDependencies(model, options);
+  const mapping = new Map(graph.elements.map((id) => [id, uid()]));
+  const rows = new Map<number, number>();
+  return {
+    id: uid(),
+    labels: { en: name },
+    documentation: {},
+    viewpoint: "",
+    nodes: graph.elements.map((id) => {
+      const level = graph.depths[id],
+        row = rows.get(level) ?? 0;
+      rows.set(level, row + 1);
+      return {
+        id: mapping.get(id)!,
+        elementId: id,
+        kind: "element",
+        x: 40 + level * 300,
+        y: 40 + row * 130,
+        width: 200,
+        height: 84,
+        style: {},
+      };
+    }),
+    connections: model.relationships
+      .filter((r) => graph.relationships.includes(r.id))
+      .map((r) => ({
+        id: uid(),
+        relationshipId: r.id,
+        source: mapping.get(r.source)!,
+        target: mapping.get(r.target)!,
+        bendpoints: [],
+        style: {},
+      })),
+  };
+}

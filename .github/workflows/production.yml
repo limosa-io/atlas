@@ -1,0 +1,81 @@
+name: Production
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atlas-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    name: Build and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: python3 tests/deployment-scripts.test.py
+      - name: Build release image
+        env:
+          REVISION: ${{ github.sha }}
+        run: docker build --label "org.opencontainers.image.revision=$REVISION" -t "atlas:$REVISION" .
+      - name: Package release
+        if: github.repository == 'limosa-io/atlas' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        env:
+          REVISION: ${{ github.sha }}
+        run: docker save "atlas:$REVISION" | gzip -1 > atlas-image.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: github.repository == 'limosa-io/atlas' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          name: atlas-image
+          path: atlas-image.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+  deploy:
+    name: Deploy production
+    needs: build
+    if: github.repository == 'limosa-io/atlas' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://atlas.limosa.io
+    steps:
+      # Deliberately no checkout, npm execution or application credentials here.
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: atlas-image
+      - name: Send release to restricted deployment command
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_KEY: ${{ secrets.ATLAS_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ vars.ATLAS_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ vars.ATLAS_HOST }}
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          [[ "$(gh api repos/limosa-io/atlas/git/ref/heads/main --jq .object.sha)" == "$REVISION" ]] || { echo "Newer main commit exists; skipping stale release."; exit 0; }
+          umask 077
+          mkdir -p "$RUNNER_TEMP/atlas-ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/atlas-ssh/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$RUNNER_TEMP/atlas-ssh/known_hosts"
+          trap 'rm -f "$RUNNER_TEMP/atlas-ssh/key"' EXIT
+          ssh -T -p 2222 -i "$RUNNER_TEMP/atlas-ssh/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$RUNNER_TEMP/atlas-ssh/known_hosts" \
+            -o ServerAliveInterval=30 -o ServerAliveCountMax=4 \
+            "atlas-deploy@$DEPLOY_HOST" "$REVISION" < atlas-image.tar.gz
+          curl --retry 6 --retry-delay 5 --retry-all-errors --fail --silent --show-error \
+            https://atlas.limosa.io/api/health

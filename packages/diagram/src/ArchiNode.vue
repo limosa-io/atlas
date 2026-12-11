@@ -1,13 +1,35 @@
 <script setup lang="ts">
 defineOptions({ inheritAttrs: false });
 import { computed, ref, onBeforeUnmount, watch, nextTick } from "vue";
+import QuickConnectArrows from "./QuickConnectArrows.vue";
 import { figureSvg } from "./notation.js";
 import { Handle, Position, useVueFlow } from "@vue-flow/core";
-import { NodeResizer } from "@vue-flow/node-resizer";
+import { NodeResizer, type OnResizeStart } from "@vue-flow/node-resizer";
 import { layerColors, layerOf, humanize } from "../../core/src/model.js";
 import { isConnectableType } from "../../core/src/relationships.js";
 const props = defineProps<{ id: string; data: any; selected?: boolean }>();
-const emit = defineEmits(["resize", "port-move", "port-add", "rename"]);
+const emit = defineEmits([
+  "resize",
+  "port-move",
+  "port-add",
+  "rename",
+  "quick-connect",
+  "connect-existing",
+]);
+const resizePreview = ref<{ width: number; height: number }>();
+const figureWidth = computed(
+  () => resizePreview.value?.width ?? props.data.width,
+);
+const figureHeight = computed(
+  () => resizePreview.value?.height ?? props.data.height,
+);
+function previewResize({ params }: OnResizeStart) {
+  resizePreview.value = { width: params.width, height: params.height };
+}
+function finishResize(event: OnResizeStart) {
+  emit("resize", event);
+  resizePreview.value = undefined;
+}
 const editingName = ref(false),
   draftName = ref(""),
   nameInput = ref<HTMLInputElement>();
@@ -128,7 +150,7 @@ function keyPort(e: KeyboardEvent, port: any) {
   }
 }
 
-const { connectionStartHandle } = useVueFlow();
+const { connectionStartHandle, viewport } = useVueFlow();
 const background = computed(() => {
   const fill = props.data.style?.fillColor;
   if (typeof fill === "string" && /^#[a-fA-F0-9]{6}$/.test(fill)) return fill;
@@ -146,12 +168,17 @@ const behavior = computed(() =>
 </script>
 <template>
   <NodeResizer
-    v-if="selected && !data.locked"
+    v-if="selected && !data.locked && !data.editPorts"
     :is-visible="selected && !data.locked"
     :keep-aspect-ratio="/Junction$/.test(data.concept ?? '')"
     :min-width="data.minimumWidth ?? 24"
     :min-height="data.minimumHeight ?? 24"
-    @resize-end="emit('resize', $event)"
+    color="#245c52"
+    handle-class-name="box-resize-handle"
+    line-class-name="box-resize-edge"
+    @resize-start="previewResize"
+    @resize="previewResize"
+    @resize-end="finishResize"
   />
   <div
     class="archi-node"
@@ -162,12 +189,30 @@ const behavior = computed(() =>
       container: data.container || data.concept === 'Grouping',
       grouping: data.concept === 'Grouping',
       selected,
+      'quick-connect-enabled': data.canQuickConnect,
       connecting: connectionStartHandle?.type === 'source',
       'editing-ports': data.editPorts,
     }"
+    :style="{
+      '--connection-size': `${Math.min(12 / viewport.zoom, figureWidth / 5, figureHeight / 4)}px`,
+    }"
     :aria-label="data.label || data.concept || data.kind"
-    @dblclick="data.editPorts ? addPort($event) : startRename()"
+    @dblclick="
+      !data.connectingElements &&
+      (data.editPorts ? addPort($event) : startRename())
+    "
   >
+    <QuickConnectArrows
+      v-if="
+        data.canQuickConnect &&
+        !editingName &&
+        !resizePreview &&
+        !connectionStartHandle
+      "
+      :show-connect="selected && data.singleSelected"
+      @connect-existing="emit('connect-existing')"
+      @choose="emit('quick-connect', $event)"
+    />
     <template v-if="isConnectableType(data.concept ?? '')">
       <template v-for="side in ['left', 'right', 'top', 'bottom']" :key="side">
         <Handle
@@ -175,6 +220,7 @@ const behavior = computed(() =>
           type="source"
           :position="side as Position"
           :class="`port-source-${side}`"
+          :title="`Drag to connect to an existing element (${side})`"
         />
         <Handle
           :id="`target:${side}`"
@@ -218,11 +264,11 @@ const behavior = computed(() =>
     ></template>
     <svg
       class="node-figure"
-      :width="data.width"
-      :height="data.height"
-      :viewBox="`0 0 ${data.width} ${data.height}`"
+      :width="figureWidth"
+      :height="figureHeight"
+      :viewBox="`0 0 ${figureWidth} ${figureHeight}`"
       aria-hidden="true"
-      v-html="figureSvg(data, data.width, data.height)"
+      v-html="figureSvg(data, figureWidth, figureHeight)"
     />
     <span class="node-label label-hit-target">{{
       data.label || "Untitled"
@@ -238,6 +284,9 @@ const behavior = computed(() =>
       @keydown.stop
       @blur="finishRename"
     />
+    <span v-if="resizePreview" class="resize-dimensions" aria-live="off">
+      {{ Math.round(figureWidth) }} × {{ Math.round(figureHeight) }}
+    </span>
     <span v-if="data.primary" class="primary-selection"
       >Alignment reference</span
     >
@@ -270,7 +319,7 @@ const behavior = computed(() =>
   justify-content: flex-start;
 }
 .archi-node.selected {
-  outline: 2px solid #245c52;
+  outline: 2px solid var(--accent, #245c52);
   outline-offset: 3px;
 }
 .concept-icon {
@@ -302,11 +351,67 @@ const behavior = computed(() =>
   padding: 0 !important;
   background: none !important;
 }
-.vue-flow__resize-control.handle {
-  width: 9px;
-  height: 9px;
+/* Keep the visible grip small while making it easy to grab at any zoom. */
+.vue-flow__resize-control.handle.box-resize-handle {
+  width: 24px;
+  height: 24px;
+  transform-origin: 0 0;
+  background: transparent !important;
+  border: 0;
+  z-index: 2;
+  touch-action: none;
+}
+.box-resize-handle::after {
+  content: "";
+  position: absolute;
+  inset: 7px;
+  border: 2px solid #245c52;
+  border-radius: 2px;
+  background: white;
+}
+.box-resize-handle:hover::after,
+.box-resize-handle:active::after {
   background: #245c52;
-  border: 1px solid white;
+}
+.vue-flow__resize-control.line.box-resize-edge {
+  border: 0;
+  z-index: 2;
+  touch-action: none;
+}
+.vue-flow__resize-control.line.box-resize-edge.left,
+.vue-flow__resize-control.line.box-resize-edge.right {
+  width: 12px;
+}
+.vue-flow__resize-control.line.box-resize-edge.top,
+.vue-flow__resize-control.line.box-resize-edge.bottom {
+  height: 12px;
+}
+.box-resize-edge:hover {
+  background: #245c5226;
+}
+.resize-dimensions {
+  position: absolute;
+  left: 50%;
+  bottom: -32px;
+  transform: translateX(-50%);
+  padding: 3px 7px;
+  border-radius: 3px;
+  background: #245c52;
+  color: white;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 6;
+}
+@media (pointer: coarse) {
+  .vue-flow__resize-control.handle.box-resize-handle {
+    width: 36px;
+    height: 36px;
+  }
+  .box-resize-handle::after {
+    inset: 12px;
+  }
 }
 </style>
 
@@ -446,5 +551,17 @@ const behavior = computed(() =>
   min-height: 36px;
   font: inherit;
   z-index: 6;
+}
+</style>
+
+<style>
+.archi-node.quick-connect-enabled:hover .vue-flow__handle.source,
+.archi-node.quick-connect-enabled.selected .vue-flow__handle.source {
+  width: var(--connection-size);
+  height: var(--connection-size);
+  border-width: calc(var(--connection-size) / 6);
+  background: #245c52;
+  cursor: crosshair;
+  box-shadow: 0 0 0 calc(var(--connection-size) / 12) #245c52;
 }
 </style>

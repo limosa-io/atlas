@@ -8,27 +8,62 @@ import {
   inside,
   crosses,
   type Box,
-  vectors,
   pathLabel,
 } from "./routing-geometry.js";
+import { relaxedRoute } from "./routing-fallback.js";
 let ready: Promise<void> | undefined;
 export const initializeRouter = (wasm?: string) =>
   (ready ??= AvoidLib.load(wasm));
+// The largest marker is the 12-unit source diamond, scaled by the selected
+// 2.5-unit stroke. Reserve 30 units plus a visible 2-unit tail before a bend.
+const markerClearance = 32;
 const clearance = 10;
 function routePlainView(
   input: View,
   forceIds?: string[],
   solidContainers = new Set<string>(),
+  attachmentConnections = input.connections,
 ): View {
   const view = structuredClone(input),
     A = AvoidLib.getInstance();
+  const attachmentView = { ...view, connections: attachmentConnections };
   const router = new A.Router(
-    A.RouterFlag.OrthogonalRouting | A.RouterFlag.PolyLineRouting,
+    A.RouterFlag.OrthogonalRouting |
+      (view.connections.some((c) => routeIntent(c).style === "polyline")
+        ? A.RouterFlag.PolyLineRouting
+        : 0),
   );
-  router.setRoutingParameter(A.RoutingParameter.shapeBufferDistance, clearance);
+  router.setRoutingParameter(
+    A.RoutingParameter.shapeBufferDistance,
+    markerClearance,
+  );
   router.setRoutingParameter(A.RoutingParameter.segmentPenalty, 20);
-  router.setRoutingParameter(A.RoutingParameter.crossingPenalty, 100);
+  router.setRoutingParameter(
+    A.RoutingParameter.crossingPenalty,
+    view.connections.length > 200 ? 0 : 100,
+  );
   router.setRoutingParameter(A.RoutingParameter.idealNudgingDistance, 8);
+  router.setRoutingParameter(
+    A.RoutingParameter.fixedSharedPathPenalty,
+    view.connections.length > 200 ? 0 : 100,
+  );
+  router.setRoutingOption(
+    A.RoutingOption.performUnifyingNudgingPreprocessingStep,
+    view.connections.length <= 200,
+  );
+  router.setRoutingOption(
+    A.RoutingOption.nudgeSharedPathsWithCommonEndPoint,
+    true,
+  );
+  router.setRoutingOption(
+    A.RoutingOption.nudgeOrthogonalTouchingColinearSegments,
+    true,
+  );
+  // Fixed ports and guided checkpoints must not be moved by endpoint nudging.
+  router.setRoutingOption(
+    A.RoutingOption.nudgeOrthogonalSegmentsConnectedToShapes,
+    false,
+  );
   const boxes: Box[] = view.nodes.map((n) => ({
     ...absolutePosition(view, n.id),
     id: n.id,
@@ -95,11 +130,22 @@ function routePlainView(
           ),
         ),
       );
-  const pairs = new Map<string, string[]>();
-  for (const c of view.connections) {
-    const key = [c.source, c.target].sort().join(":");
-    pairs.set(key, [...(pairs.get(key) ?? []), c.id]);
-  }
+  const fallback = (c: DiagramConnection) => {
+    const r = c.routing!;
+    const result = relaxedRoute(
+      attachmentPoint(attachmentView, c, "source"),
+      attachmentPoint(attachmentView, c, "target"),
+      absolutePins(view, r),
+      boxes,
+      c.source,
+      c.target,
+    );
+    r.status = "conflict";
+    r.message = result.message;
+    r.resolved = result.points;
+    r.signature = undefined;
+    c.bendpoints = result.points.slice(1, -1);
+  };
   let sceneCreated = false;
   const jobs: {
     c: DiagramConnection;
@@ -119,8 +165,8 @@ function routePlainView(
         continue;
       const r = structuredClone(routeIntent(c));
       c.routing = r;
-      const source = attachmentPoint(view, c, "source"),
-        target = attachmentPoint(view, c, "target"),
+      const source = attachmentPoint(attachmentView, c, "source"),
+        target = attachmentPoint(attachmentView, c, "target"),
         pins = absolutePins(view, r);
       const obstacles = boxes.filter(
         (b) => b.id !== c.source && b.id !== c.target,
@@ -129,15 +175,8 @@ function routePlainView(
       const conflict = pins.some((p) =>
         boxes.some((b) => inside(p, b, clearance)),
       );
-      const setConflict = (message: string) => {
-        r.status = "conflict";
-        r.message = message;
-        r.resolved = r.resolved ?? [source, ...pins, target];
-      };
       if (conflict) {
-        setConflict(
-          "A routing point is inside a shape or its clearance. Move the point or change the route.",
-        );
+        fallback(c);
         continue;
       }
       if (r.mode === "manual") {
@@ -153,70 +192,11 @@ function routePlainView(
             ? "The manual route crosses a shape. Move its routing points or use Guided mode."
             : undefined;
         c.bendpoints = pins;
+        if (r.status === "conflict") fallback(c);
         continue;
       }
-      if (
-        r.signature === signature &&
-        r.status === "ok" &&
-        r.resolved?.length &&
-        !forceIds?.includes(c.id) &&
-        clear(r.resolved, c)
-      )
-        continue;
-      // Fast visibility check for a clear dogleg. Never accept it without obstacle validation.
-      if (r.mode === "automatic" && !pins.length && c.source !== c.target) {
-        const peers = pairs.get([c.source, c.target].sort().join(":"))!,
-          lane =
-            peers.length > 1
-              ? (peers.indexOf(c.id) - (peers.length - 1) / 2) * 12
-              : 0;
-        const av = vectors[source.side],
-          bv = vectors[target.side],
-          a = { x: source.x + av.x * 20, y: source.y + av.y * 20 },
-          b = { x: target.x + bv.x * 20, y: target.y + bv.y * 20 };
-        let middle: Point[];
-        if (av.x && bv.x) {
-          const y = (a.y + b.y) / 2 + lane;
-          middle = [
-            { x: a.x, y },
-            { x: b.x, y },
-          ];
-        } else if (av.y && bv.y) {
-          const x = (a.x + b.x) / 2 + lane;
-          middle = [
-            { x, y: a.y },
-            { x, y: b.y },
-          ];
-        } else middle = av.x ? [{ x: b.x, y: a.y }] : [{ x: a.x, y: b.y }];
-        let path: Point[] = [
-          { x: source.x, y: source.y },
-          a,
-          ...middle,
-          b,
-          { x: target.x, y: target.y },
-        ];
-        path = path.filter(
-          (p, i) => !i || p.x !== path[i - 1].x || p.y !== path[i - 1].y,
-        );
-        if (clear(path, c)) {
-          // Remove collinear bends without changing the route.
-          path = path.filter(
-            (p, i) =>
-              !i ||
-              i === path.length - 1 ||
-              !(
-                (path[i - 1].x === p.x && p.x === path[i + 1].x) ||
-                (path[i - 1].y === p.y && p.y === path[i + 1].y)
-              ),
-          );
-          r.resolved = path;
-          r.signature = signature;
-          r.status = "ok";
-          r.message = undefined;
-          c.bendpoints = path.slice(1, -1);
-          continue;
-        }
-      }
+      // Route the whole automatic/guided scene together so crossing costs and
+      // shared-segment nudging can see every connector, including clear ones.
       if (!sceneCreated) {
         for (const box of boxes) shapes.set(box.id, router.addShape(box));
         sceneCreated = true;
@@ -269,9 +249,6 @@ function routePlainView(
           x: Math.round(p.x * 1000) / 1000,
           y: Math.round(p.y * 1000) / 1000,
         }));
-      const obstacles = boxes.filter(
-        (b) => b.id !== c.source && b.id !== c.target,
-      );
       const onPath = (p: Point) =>
         points.slice(1).some((b, i) => {
           const a = points[i];
@@ -283,9 +260,10 @@ function routePlainView(
             ) < 0.1
           );
         });
-      const a = attachmentPoint(view, c, "source"),
-        b = attachmentPoint(view, c, "target");
+      const a = attachmentPoint(attachmentView, c, "source"),
+        b = attachmentPoint(attachmentView, c, "target");
       const valid =
+        conn.hasValidRoute() &&
         points.length >= 2 &&
         Math.hypot(points[0].x - a.x, points[0].y - a.y) < 0.1 &&
         Math.hypot(points.at(-1)!.x - b.x, points.at(-1)!.y - b.y) < 0.1 &&
@@ -299,12 +277,7 @@ function routePlainView(
         r.resolved = points;
         r.signature = signature;
         c.bendpoints = points.slice(1, -1);
-      } else
-        r.resolved ??= [
-          attachmentPoint(view, c, "source"),
-          ...pins,
-          attachmentPoint(view, c, "target"),
-        ];
+      } else fallback(c);
     }
     return view;
   } finally {
@@ -327,6 +300,8 @@ export function routeView(input: View, forceIds?: string[]): View {
   const result = routePlainView(
     { ...input, connections: independent },
     forceIds,
+    new Set(),
+    input.connections,
   );
   const pending = input.connections
     .filter((c) => !independent.includes(c))
@@ -375,6 +350,7 @@ export function routeView(input: View, forceIds?: string[]): View {
       { ...result, nodes: [...result.nodes, ...anchors], connections: [c] },
       forceIds,
       solid,
+      input.connections,
     );
     result.connections.push(routed.connections[0]);
   }

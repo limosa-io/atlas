@@ -266,9 +266,14 @@ describe("HTTP boundaries", () => {
 });
 describe("configuration", () => {
   it("rejects insecure production defaults and preserves injected variables", () => {
-    expect(() => loadConfig({ NODE_ENV: "production" })).toThrow(
-      "Production requires",
-    );
+    // Explicit insecure values keep this test independent of operator env files.
+    expect(() =>
+      loadConfig({
+        NODE_ENV: "production",
+        PUBLIC_URL: "http://localhost:5183",
+        SESSION_SECRET: "local-development-only-secret-change-before-deploy",
+      }),
+    ).toThrow("Production requires");
     expect(loadConfig({ NODE_ENV: "test", PORT: "4455" }).PORT).toBe(4455);
   });
 });

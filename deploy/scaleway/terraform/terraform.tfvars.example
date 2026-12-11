@@ -1,0 +1,10 @@
+project_id     = "REPLACE_WITH_SCALEWAY_PROJECT_UUID"
+admin_cidr     = "203.0.113.10/32" # Replace with your administrator public IP.
+ssh_public_key = "ssh-ed25519 REPLACE_WITH_YOUR_PUBLIC_KEY"
+zone           = "fr-par-1"
+instance_type  = "DEV1-S" # Cheaper option: STARDUST1-S; availability is not guaranteed.
+manage_dns     = false # Enable only if Scaleway is authoritative for limosa.io.
+
+# Generate an operator-managed ED25519 host key; keep its private half out of Git.
+ssh_host_private_key = "REPLACE_WITH_PRIVATE_HOST_KEY"
+ssh_host_public_key = "ssh-ed25519 REPLACE_WITH_PUBLIC_HOST_KEY"

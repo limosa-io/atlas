@@ -46,7 +46,8 @@ export const useEditor = defineStore("editor", () => {
   let disposed = false;
   let generation = 0;
   let persistence = Promise.resolve();
-  async function persist() {
+  async function persist(strict = false) {
+    let failed = false;
     const snapshot = plain({
       model: model.value,
       cloud: cloud.value,
@@ -64,12 +65,14 @@ export const useEditor = defineStore("editor", () => {
               : "Saved to cloud"
             : "Saved on this device";
       } catch {
+        failed = true;
         error.value =
           "Local recovery could not be saved. Export a file before closing this tab.";
         status.value = "Local save failed";
       }
     });
-    return persistence;
+    await persistence;
+    if (strict && failed) throw new Error("Save failed. Export your current model before opening an example.");
   }
   function changed() {
     generation++;

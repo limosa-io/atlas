@@ -1,5 +1,22 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { ref, type Component } from "vue";
+import {
+  AlignHorizontalJustifyStart,
+  AlignHorizontalJustifyCenter,
+  AlignHorizontalJustifyEnd,
+  AlignVerticalJustifyStart,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignHorizontalSpaceBetween,
+  AlignVerticalSpaceBetween,
+  MoveHorizontal,
+  MoveVertical,
+  Scaling,
+  BringToFront,
+  SendToBack,
+  Copy,
+  Paintbrush,
+} from "lucide-vue-next";
 import {
   arrange,
   type Arrangement,
@@ -12,20 +29,20 @@ const emit = defineEmits<{
   error: [message: string];
 }>();
 const copied = ref<Record<string, unknown>>();
-const choices: [Arrangement, string][] = [
-  ["left", "Align left"],
-  ["center", "Align center"],
-  ["right", "Align right"],
-  ["top", "Align top"],
-  ["middle", "Align middle"],
-  ["bottom", "Align bottom"],
-  ["width", "Match width"],
-  ["height", "Match height"],
-  ["size", "Match size"],
-  ["horizontal", "Space horizontally"],
-  ["vertical", "Space vertically"],
-  ["front", "Bring to front"],
-  ["back", "Send to back"],
+const choices: [Arrangement, string, Component][] = [
+  ["left", "Align left", AlignHorizontalJustifyStart],
+  ["center", "Align center", AlignHorizontalJustifyCenter],
+  ["right", "Align right", AlignHorizontalJustifyEnd],
+  ["top", "Align top", AlignVerticalJustifyStart],
+  ["middle", "Align middle", AlignVerticalJustifyCenter],
+  ["bottom", "Align bottom", AlignVerticalJustifyEnd],
+  ["width", "Match width", MoveHorizontal],
+  ["height", "Match height", MoveVertical],
+  ["size", "Match size", Scaling],
+  ["horizontal", "Space horizontally", AlignHorizontalSpaceBetween],
+  ["vertical", "Space vertically", AlignVerticalSpaceBetween],
+  ["front", "Bring to front", BringToFront],
+  ["back", "Send to back", SendToBack],
 ];
 function run(action: Arrangement) {
   try {
@@ -66,7 +83,8 @@ function paste() {
     <summary>Arrange</summary>
     <div class="arrange-menu">
       <button
-        v-for="[action, name] in choices"
+        v-for="[action, name, icon] in choices"
+        :key="action"
         :disabled="
           ids.length <
           (action === 'front' || action === 'back'
@@ -77,10 +95,16 @@ function paste() {
         "
         @click="run(action)"
       >
-        {{ name }}</button
-      ><button :disabled="!ids.length" @click="copy">Copy format</button
-      ><button :disabled="!ids.length || !copied" @click="paste">
-        Apply format
+        <component :is="icon" :size="16" aria-hidden="true" />
+        <span>{{ name }}</span>
+      </button>
+      <button :disabled="!ids.length" @click="copy">
+        <Copy :size="16" aria-hidden="true" />
+        <span>Copy format</span>
+      </button>
+      <button :disabled="!ids.length || !copied" @click="paste">
+        <Paintbrush :size="16" aria-hidden="true" />
+        <span>Apply format</span>
       </button>
     </div>
   </details>
@@ -93,7 +117,7 @@ function paste() {
 .arrange-controls summary {
   cursor: pointer;
   padding: 9px;
-  border: 1px solid #d5dce2;
+  border: 1px solid var(--border);
   border-radius: 6px;
 }
 .arrange-menu {
@@ -102,10 +126,11 @@ function paste() {
   right: 0;
   z-index: 50;
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  width: 280px;
-  background: #fff;
-  border: 1px solid #d5dce2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 360px;
+  max-width: calc(100vw - 32px);
+  background: var(--panel);
+  border: 1px solid var(--border);
   padding: 8px;
   gap: 4px;
   box-shadow: 0 6px 16px #24344322;
@@ -113,7 +138,19 @@ function paste() {
   overflow: auto;
 }
 .arrange-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12px;
   text-align: left;
+}
+.arrange-menu button svg {
+  flex-shrink: 0;
+}
+@media (max-width: 600px) {
+  .arrange-menu {
+    left: 0;
+    right: auto;
+  }
 }
 </style>

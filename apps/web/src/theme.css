@@ -1,0 +1,81 @@
+:root {
+  color-scheme: light;
+  --ink: #243443;
+  --background: #f6f7f8;
+  --panel: #fff;
+  --canvas: #f9fafb;
+  --muted: #536477;
+  --label: #405262;
+  --border: #d5dce2;
+  --field-border: #bdc8d1;
+  --accent: #245c52;
+  --accent-hover: #19483e;
+  --on-accent: #fff;
+  --hover: #edf2f2;
+  --hover-border: #a6b8b4;
+  --active: #e2eee9;
+  --active-border: #94b1a9;
+  --active-ink: #174e43;
+  --selection: #c2dcd3;
+  --selection-ink: #193e35;
+  --scrollbar: #abb9c2;
+  --danger: #a73535;
+  --notice: #e8f0ed;
+  --error-bg: #fbeceb;
+  --error-border: #edc1be;
+  --grid: #d9dfe4;
+  --diagram-line: #536477;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e2e9ed;
+  --background: #141c23;
+  --panel: #1d2831;
+  --canvas: #162029;
+  --muted: #acbdc9;
+  --label: #c6d3db;
+  --border: #3c4d5b;
+  --field-border: #617583;
+  --accent: #8bcdb9;
+  --accent-hover: #a6dfcc;
+  --on-accent: #142e27;
+  --hover: #2b3b45;
+  --hover-border: #6b8c81;
+  --active: #2b473f;
+  --active-border: #719f90;
+  --active-ink: #b7ead9;
+  --selection: #385e51;
+  --selection-ink: #effff8;
+  --scrollbar: #657b8a;
+  --danger: #ffaaa4;
+  --notice: #263f36;
+  --error-bg: #472b30;
+  --error-border: #a36565;
+  --grid: #3a4b58;
+  --diagram-line: #acbdc9;
+}
+.theme-toggle {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-width: 600px) {
+  .theme-toggle {
+    padding: 7px;
+  }
+  .theme-toggle span {
+    display: none;
+  }
+}
+.vue-flow__controls-button {
+  background: var(--panel);
+  color: var(--ink);
+  fill: currentColor;
+}
+.vue-flow__controls-button:hover {
+  background: var(--hover);
+}
+/* Model fills and text retain their authored colors in either theme. */
+:root[data-theme="dark"] .archi-node.group {
+  background: #d3dee6e6 !important;
+}
