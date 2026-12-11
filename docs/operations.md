@@ -8,6 +8,8 @@ load balancer, paid runner, autoscaling or automatic VM upgrades.
 
 `.github/workflows/production.yml` checks pull requests and pushes to `main`.
 Successful `main` builds automatically deploy the image tagged with that commit.
+The built Docker image must also pass a browser import/export smoke check before
+it can become a release artifact.
 Manual dispatch is also allowed on `main`. Fork/PR builds never access the
 production environment or upload production artifacts. Build/test and deploy
 use separate disposable GitHub-hosted runners; deploy does not check out or run
@@ -85,3 +87,12 @@ decrypt with `age -d -i deploy/scaleway/operator/backup.agekey`, and follow the
 SQLite restore procedure. Daily backups allow up to 24 hours of lost cloud writes.
 Copy the recovery identity into your password manager or another secure off-host
 location; it is required to decrypt backups.
+
+## Verified deployment
+
+The first release completed through GitHub Actions on 2026-12-11. HTTPS health,
+Google/Microsoft/GitHub authorization redirects and MCP OAuth discovery were
+checked live. The first daily encrypted backup was downloaded, decrypted and
+passed SQLite integrity/foreign-key checks, with migration version 3 and matching
+runtime configuration. Real provider account sign-in and inbox delivery remain
+interactive acceptance checks.

@@ -5,7 +5,18 @@ export default defineConfig({
   root: resolve("apps/web"),
   envDir: false,
   plugins: [vue()],
-  worker: { format: "es" },
+  worker: {
+    format: "es",
+    plugins: () => [{
+      name: "preserve-dynamic-adapter-exports",
+      transform(code, id) {
+        // Dynamically called exports must not be specialized to exportZip's
+        // static call of exportFile(model, "archi").
+        if (id.replaceAll("\\", "/").endsWith("/packages/adapters/src/index.ts"))
+          return { code, map: null, moduleSideEffects: "no-treeshake" as const };
+      },
+    }],
+  },
   optimizeDeps: { exclude: ["libxml2-wasm", "libavoid-js"] },
   server: {
     port: 5183,

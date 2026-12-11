@@ -50,7 +50,7 @@ or expose port 3001 without reviewing that boundary. See
 [Caddy proxy documentation](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
 
 Build on a workstation/CI, not the small production VM. Node heap is capped at
-768 MB; app container at 1400 MB, Caddy at 128 MB, leaving host headroom.
+384 MB; app container at 1400 MB, Caddy at 128 MB, leaving host headroom.
 Worker and native allocations also consume RAM. Large concurrent MCP models may
 still exceed this budget; do not describe the instance as load-tested. Keep SQLite
 durability defaults. No database-on-NFS, multi-replica app or unsafe fsync tuning.
@@ -202,14 +202,14 @@ complete that operational step before treating cloud storage as production-ready
 ### Cheaper VM option
 
 **STARDUST1-S: 1 vCPU, 1 GB RAM, 100 Mbps**. At 730 hours/month:
-€0.44 compute + €3.65 IPv4 + €0.72 for 20 GB local SSD = **about €4.81/month
+€0.44 compute + €3.65 IPv4 + €0.36 for 10 GB local SSD = **about €4.45/month
 before VAT**, subject to local SSD support, current availability and pricing.
 This saves about €6.12/month versus DEV1-S using the same disk/IP assumptions.
 An IPv6-only host saves the IPv4 charge but would exclude IPv4-only clients and
 some integrations, so this deployment keeps IPv4.
 
 Select `instance_type="STARDUST1-S"` in Terraform and `small` in the release
-command. Small mode caps the app at 640 MB and Node heap at 320 MB, with Caddy
+command. Small mode caps the app at 640 MB and Node heap at 192 MB, with Caddy
 at 128 MB. It is intended for light traffic; heavy concurrent MCP imports/layout
 may hit memory limits, and that workload has not been validated on 1 GB hardware.
 Builds stay off-host. DEV1-S remains the default; no more expensive fallback is

@@ -7,11 +7,17 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage();
+  // Headless smoke checks exercise the download fallback; native file pickers
+  // require an interactive OS dialog and have separate browser coverage.
+  await page.addInitScript(() => Object.assign(window, {
+    showOpenFilePicker: undefined, showSaveFilePicker: undefined,
+  }));
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(url);
   await page.locator(".archi-node").first().waitFor();
   await page.getByRole("button", { name: "Export", exact: true }).click();
+  await page.getByLabel("File format").selectOption("exchange");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download export" }).click();
   await download;
@@ -25,6 +31,9 @@ try {
     )
   )
     throw Error("Production WASM import validation did not pass.");
+  await page.getByRole("button", { name: "Open imported model" }).click();
+  await page.locator(".archi-node").first().waitFor();
+  await page.screenshot({ path: "/tmp/atlas-production-smoke.png", fullPage: true });
   if (errors.length) throw Error(errors.join("\n"));
   console.log(
     "Compiled frontend: local editor, XSD-validated export and nested import passed.",

@@ -35,6 +35,23 @@ jobs:
         env:
           REVISION: ${{ github.sha }}
         run: docker build --label "org.opencontainers.image.revision=$REVISION" -t "atlas:$REVISION" .
+      - name: Smoke-test built image
+        env:
+          REVISION: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          npx playwright install --with-deps chromium
+          docker run -d --name atlas-smoke -p 127.0.0.1:3002:3001 \
+            -e PUBLIC_URL=https://atlas.limosa.io \
+            -e SESSION_SECRET=production-smoke-test-secret-at-least32chars \
+            "atlas:$REVISION"
+          trap 'docker rm -fv atlas-smoke >/dev/null' EXIT
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:3002/api/health; then break; fi
+            sleep 1
+          done
+          docker cp atlas-smoke:/app/dist ./dist
+          node scripts/check-production.mjs http://127.0.0.1:3002
       - name: Package release
         if: github.repository == 'limosa-io/atlas' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         env:

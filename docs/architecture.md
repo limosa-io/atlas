@@ -209,3 +209,11 @@ Email delivery is runtime I/O in `apps/api/src/mail.ts`, using Scaleway
 Transactional Email REST with a dedicated project-scoped secret. Auth owns token
 creation/expiry and deletes failed-send tokens. Provider bodies and credentials
 are not included in delivery errors. No SMTP transport or dependency remains.
+
+The production web worker marks the dynamic adapter module as non-tree-shakeable.
+Without this boundary the bundler specialized `exportFile` to the static Archi ZIP
+call and removed Exchange export, despite dynamic worker calls still requesting
+it. A browser smoke test runs against the built Docker image before publication,
+covering Exchange export and XSD-validated import, with native pickers disabled
+for headless download testing. This is a build-preservation fix, not a change to
+modeling semantics or exchange mappings.

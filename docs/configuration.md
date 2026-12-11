@@ -29,7 +29,7 @@ Register provider callbacks at `PUBLIC_URL/api/auth/google/callback` , `PUBLIC_U
 
 Browser sessions expire after seven days. Magic links expire after 15 minutes and require confirmation before one-time consumption. MCP codes expire after five minutes, tokens after one hour. Reauthorize after token expiry; refresh tokens are not issued. SQLite busy timeout is five seconds. Model workers have a 30-second limit, two concurrent jobs and a queue of 20.
 
-Deployment automation may read `.env.production` locally and map each key according to this manifest. Never upload that file or store credentials as ordinary GitHub variables. No GitHub or live runtime configuration was changed by this implementation.
+Deployment automation may read `.env.production` locally and map each key according to this manifest. Never upload that file or store credentials as ordinary GitHub variables. The active deployment uses the host-managed runtime configuration described in `operations.md`.
 
 `TRUST_PROXY_HOPS` is a backend non-secret runtime variable, default `0` (disabled),
 accepting only `0` or `1`. The Scaleway Compose stack forces `1` because the app
