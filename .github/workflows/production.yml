@@ -22,6 +22,11 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
+      - name: Install independent XML validator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/atlas-python"
+          "$RUNNER_TEMP/atlas-python/bin/pip" install lxml==6.1.1
+          echo "$RUNNER_TEMP/atlas-python/bin" >> "$GITHUB_PATH"
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
