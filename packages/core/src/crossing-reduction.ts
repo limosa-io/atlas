@@ -279,8 +279,8 @@ export function retryAutomaticRoute(
   if (path && clearPath(path, edge, boxes)) return path;
 }
 
-function cost(points: Point[]) {
-  let score = (points.length - 2) * 20;
+function cost(points: Point[], bendCost = 20) {
+  let score = (points.length - 2) * bendCost;
   for (let i = 1; i < points.length; i++)
     score += distance(points[i - 1], points[i]);
   return score;
@@ -506,7 +506,10 @@ function search(
   boxes: Box[],
   budget: number,
   hits: number,
-  movable?: Set<Line>,
+  {
+    movable,
+    simplify = false,
+  }: { movable?: Set<Line>; simplify?: boolean } = {},
 ) {
   const best: Candidate = { hits, cost: Infinity, points: line.points };
   const blocked = new Map<Line, Candidate>();
@@ -533,13 +536,33 @@ function search(
   );
   if (!starts.length || !ends.length) return { best, blocked, tried };
   const maxCost = 2 * cost(line.points) + 320;
+  // A simpler route must earn any extra distance by removing bends.
+  // Prefer existing slots and centred attachments when both are clear.
+  const penalty = (points: Point[]) => cost(points, 100);
+  const originalCost = penalty(line.points);
+  const preference = (p: End, current: Point, box: Box) =>
+    distance(p, current) === 0
+      ? 0
+      : vectors[p.side].x
+        ? Math.abs(p.y - box.y - box.height / 2)
+        : Math.abs(p.x - box.x - box.width / 2);
 
   function consider(s: End, t: End, points: Point[]) {
     if (tried >= budget) return;
     const path = compact(points);
     if (path.length < 2) return;
     tried++;
-    const score = cost(path);
+    if (
+      simplify &&
+      (path.length >= line.points.length || penalty(path) > originalCost)
+    )
+      return;
+    const score = simplify
+      ? penalty(path) +
+        1.1 *
+          (preference(s, line.points[0], source) +
+            preference(t, line.points.at(-1)!, target))
+      : cost(path);
     if (score > maxCost || (!best.hits && score >= best.cost)) return;
     const outward = (end: End, p: Point) =>
       (p.x - end.x) * vectors[end.side].x + (p.y - end.y) * vectors[end.side].y;
@@ -605,8 +628,6 @@ function search(
       .sort((a, b) => Math.abs(a - mid) - Math.abs(b - mid) || a - b)
       .slice(0, 16);
   };
-  const xs = channels("x"),
-    ys = channels("y");
   const pairs = starts
     .flatMap((s) =>
       ends.map((t) => ({ s, t, a: escapePoint(s), b: escapePoint(t) })),
@@ -614,9 +635,28 @@ function search(
     .sort((p, q) => distance(p.a, p.b) - distance(q.a, q.b));
   for (const { s, t, a, b } of pairs) {
     if (tried >= budget) break;
+    if (simplify && line.points.length <= 4) {
+      // Only a straight segment or one elbow can improve a two-bend path.
+      const horizontal = vectors[s.side].x !== 0;
+      if (horizontal !== (vectors[t.side].x !== 0)) {
+        consider(s, t, [
+          s,
+          horizontal ? { x: t.x, y: s.y } : { x: s.x, y: t.y },
+          t,
+        ]);
+      } else if (horizontal ? s.y === t.y : s.x === t.x) {
+        consider(s, t, [s, t]);
+      }
+      continue;
+    }
     consider(s, t, [s, a, { x: a.x, y: b.y }, b, t]);
     consider(s, t, [s, a, { x: b.x, y: a.y }, b, t]);
   }
+  // A straight or single-turn route never needs an intermediate channel.
+  if (simplify && (line.points.length <= 4 || best.points.length <= 3))
+    return { best, blocked, tried };
+  const xs = channels("x"),
+    ys = channels("y");
   // Reject channels behind a port before constructing a trial. In those
   // cases compacting the stub would reverse the endpoint direction.
   function channel(
@@ -654,10 +694,9 @@ function search(
   return { best, blocked, tried };
 }
 
-/** Bounded local search. Every accepted replacement strictly reduces the
- * total number of crossings, including those with user-controlled routes. */
+/** Reduce crossings first, then remove bends without adding crossings. */
 export function reduceCrossings(view: View) {
-  if (view.connections.length < 2) return;
+  if (!view.connections.length) return;
   const hidden = hiddenNodes(view);
   const lines: Line[] = [];
   const anchored = new Set<string>();
@@ -733,10 +772,39 @@ export function reduceCrossings(view: View) {
       rerouted = true;
     }
   }
-  if (!attempted) return;
-  if (rerouted) orderTurns(eligible, lines, boxes);
-  reroutePairs(eligible, lines, boxes);
-  optimizeGroup(eligible, lines, boxes);
+  if (attempted) {
+    if (rerouted) orderTurns(eligible, lines, boxes);
+    reroutePairs(eligible, lines, boxes);
+    optimizeGroup(eligible, lines, boxes);
+  }
+  simplifyRoutes(eligible, lines, boxes);
+}
+
+// Crossings alone leave even an isolated dogleg untouched. Allow ties on
+// crossings here, but only when the replacement removes at least one bend.
+function simplifyRoutes(eligible: Line[], lines: Line[], boxes: Box[]) {
+  let remaining = Math.min(
+    30000,
+    Math.floor(2000000 / (boxes.length + lines.length)),
+  );
+  for (const line of eligible) {
+    if (remaining <= 0) break;
+    if (line.points.length <= 2) continue;
+    // Strict candidate checks exclude crossings near bends, so each new
+    // intersection is visible. Cap both counts at the old visible count.
+    const visible = crossings(line, lines, undefined, true);
+    const { best, tried } = search(
+      line,
+      lines,
+      boxes,
+      Math.min(800, remaining),
+      visible + 1,
+      { simplify: true },
+    );
+    remaining -= Math.max(tried, 32);
+    if (best.points.length < line.points.length && best.hits <= visible)
+      accept(line, best.points);
+  }
 }
 
 // Plan alternatives without committing the order in which the lines were
@@ -840,7 +908,7 @@ function optimizeGroup(eligible: Line[], lines: Line[], boxes: Box[]) {
       );
     }
   }
-  const costs = pools.map((pool) => pool.map(cost));
+  const costs = pools.map((pool) => pool.map((path) => cost(path)));
   // All immutable geometry is represented by one compulsory option.
   costs.unshift([0]);
   const result = minimizeCrossings(
@@ -900,7 +968,7 @@ function reroutePairs(eligible: Line[], lines: Line[], boxes: Box[]) {
       boxes,
       Math.min(2400, pairBudget),
       hits,
-      movable,
+      { movable },
     );
     pairBudget -= tried;
     if (

@@ -90,12 +90,12 @@ test("shared-side turns reach their box in order without bridges", async ({
 }, info) => {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await loadModel(page, sharedSideFixture());
+  const model = sharedSideFixture();
+  model.views[0].connections[3].routing!.target = { mode: "auto" };
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(3);
   await page.locator('.vue-flow__edge[data-id="lane3"]').dispatchEvent("click");
-  await page
-    .getByRole("button", { name: "Reroute selected", exact: true })
-    .click();
+  await page.getByLabel("Target attachment").selectOption("left");
   await expect(page.locator(".vue-flow__edge-path#lane3")).toHaveAttribute(
     "d",
     "M576,441 L576,751 L648,751",
@@ -111,12 +111,12 @@ test("incoming lines and the dashed return line share a side without crossing", 
 }, info) => {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await loadModel(page, mixedTurnsFixture());
+  const model = mixedTurnsFixture();
+  model.views[0].connections[3].routing!.target = { mode: "auto" };
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(6);
   await page.locator('.vue-flow__edge[data-id="e3"]').dispatchEvent("click");
-  await page
-    .getByRole("button", { name: "Reroute selected", exact: true })
-    .click();
+  await page.getByLabel("Target attachment").selectOption("left");
   await expect(
     page.getByRole("button", { name: "Undo", exact: true }),
   ).toBeEnabled();
@@ -181,12 +181,12 @@ test("the seven connections beside a requirement have no overlapping bridges", a
 }, info) => {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await loadModel(page, crowdedRequirementFixture());
+  const model = crowdedRequirementFixture();
+  model.views[0].connections[3].routing!.target = { mode: "auto" };
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(7);
   await page.locator('.vue-flow__edge[data-id="e3"]').dispatchEvent("click");
-  await page
-    .getByRole("button", { name: "Reroute selected", exact: true })
-    .click();
+  await page.getByLabel("Target attachment").selectOption("left");
   await expect(
     page.getByRole("button", { name: "Undo", exact: true }),
   ).toBeEnabled();

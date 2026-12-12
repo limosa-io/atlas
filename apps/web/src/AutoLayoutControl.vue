@@ -94,8 +94,8 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
         <span>Set all connections to Automatic routing</span>
       </label>
       <p v-if="automaticRouting">
-        Uses Orthogonal line style and clears manual bends and guided points in
-        this view. Keeps endpoint attachments.
+        Sets source and target attachments to Automatic, uses orthogonal lines
+        and clears manual bends and guided points throughout this view.
       </p>
       <p>Choose a strategy, then click Auto layout.</p>
     </div>

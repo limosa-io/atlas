@@ -239,7 +239,7 @@ phones stack these with persistent actions. Relationship choices use the shared
 line notation, selection checkmarks and a named From/To preview. Editable defaults
 reduce setup while retaining visible choices and direction control.
 
-Directional quick-add uses four screen-sized square plus buttons outside the element boundary,
+Directional quick-add uses four square buttons with outward-pointing arrows outside the element boundary,
 visible on hover, selection and keyboard focus. Existing connector handles and
 resize grips retain priority. Add buttons reuse the visual create-and-connect picker
 and carry the chosen placement side through both new and existing element flows.

@@ -106,10 +106,17 @@ test("selected element separates adding from connecting to an existing element",
     exact: true,
   });
   await expect(action).toBeVisible();
-  await expect(
-    source.locator(".quick-connect-arrow .lucide-plus-icon"),
-  ).toHaveCount(4);
-  for (const side of ["top", "right", "bottom", "left"]) {
+  for (const [side, arrow] of [
+    ["top", "up"],
+    ["right", "right"],
+    ["bottom", "down"],
+    ["left", "left"],
+  ]) {
+    await expect(
+      source.locator(
+        `.quick-connect-arrow.${side} .lucide-arrow-${arrow}-icon`,
+      ),
+    ).toBeVisible();
     const dot = (await source.locator(`.port-source-${side}`).boundingBox())!;
     const add = (await source
       .locator(`.quick-connect-arrow.${side}`)

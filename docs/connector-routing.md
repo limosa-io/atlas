@@ -6,19 +6,19 @@ Select a connector to edit its routing in Properties:
 - **Guided** routes through ordered points you control. Drag a segment to add constraints, or add, reorder and edit points in Properties.
 - **Manual** preserves your polyline. A red route and an explanation identify collisions instead of silently moving your points.
 
-The toolbar’s **Auto layout options** includes an optional **Set all connections to Automatic routing** checkbox, on by default. It applies to every connection in the current view, setting Orthogonal line style and clearing manual bends and guided points while retaining endpoint attachments and label settings. Layout and routing are saved together and undone in one step. With the checkbox off, routing modes and line styles are preserved.
+**Auto layout options** and **Preview layout** share the automatic routing setting, on by default. It sets both attachments to Automatic, uses orthogonal lines and clears manual bends and guided points on every connection in the view, even when only selected objects move. Label settings stay in place. Undo restores the layout and routing together. Turn the setting off to keep attachment choices, routing modes, line styles and routing points.
 
 Selected connectors expose square segment handles and round bend/point handles. Dragging an automatic bend pins it and switches to Guided mode. Drag to move; hold Alt to bypass the 10-unit snap. Arrow keys move a focused handle (Shift for larger steps); Enter on a segment inserts a point; Delete removes a focused routing point; Escape cancels a drag. A completed drag is one undo operation. The numeric inspector provides a touch and keyboard alternative.
 
 For a selected shape, expand **Connection points**, enable **Edit points on canvas**, and double-click its boundary to add a point. Drag a point around the boundary, or edit its side and proportional position in Properties. Points follow shape resizing. Removing an attached point explicitly detaches its connections to automatic attachments.
 
-Reroute selected/view preserves guided points and manual paths. Reset to automatic deliberately removes pins. Label position supports a distance along the actual path and horizontal/vertical offsets. Arrange offers alignment, equal distribution, matching dimensions, stacking order and copying formatting.
+**Reroute selected** sets the selected connection’s source and target attachments to Automatic. **Reroute view** does this for every connection in the current view. Both keep routing modes, manual bends, guided points and line styles. Named ports remain available on the shapes. Undo restores the previous attachments. Reset to automatic deliberately removes pins. Label position supports a distance along the actual path and horizontal/vertical offsets. Arrange offers alignment, equal distribution, matching dimensions, stacking order and copying formatting.
 
 Removing a connector from a view keeps its model relationship and other views intact. The separate model deletion action previews its cross-view impact.
 
 ## Choosing a target point
 
-Drag from a boundary dot or a plus button, or use **Connect** and select a source.
+Drag from a boundary dot or an arrow button, or use **Connect** and select a source.
 Choose where the new line meets the target in one of three ways.
 
 - Choose the interior to let the router choose the side and position.
@@ -93,6 +93,19 @@ proves a minimum only among the generated options under these constraints.
 The router limits grid size, detours and search work (8,000 combination search
 nodes per solve). When a limit is reached it keeps the best complete layout
 found so far. A positive crossing count can still have a better solution.
+
+After crossing reduction, the router checks automatic orthogonal paths for
+avoidable bends, including isolated connections and views with no crossings.
+Reroute view and Auto Layout use this same pass. It tests free attachment
+positions on all permitted sides, first looking for a straight line or a
+single turn. For longer paths it also searches channels around obstacles.
+Named ports, chosen sides, manual and guided paths, and connections used as
+anchors stay constrained. The pass favours existing or centred positions
+and accepts a change only if it removes bends without increasing crossings
+or visible bridges. Each bend saved allows up to 100 extra units of route
+length, matching Auto Layout's bend cost. It checks up to 800 candidates per
+connection within a shared budget that decreases for large views. This is a
+bounded search, so another arrangement may still have fewer bends.
 
 Run `npx tsx scripts/benchmark-crossings.ts` to measure the built-in views and
 two reproducible sets of dense diagrams. The benchmark counts interior segment crossings

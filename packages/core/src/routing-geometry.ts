@@ -25,6 +25,18 @@ export function routeIntent(c: DiagramConnection): Routing {
     }
   );
 }
+/** Release both attachments and any cached geometry, keeping user waypoints. */
+export function automaticAttachments(c: DiagramConnection): Routing {
+  return {
+    ...routeIntent(c),
+    source: { mode: "auto" },
+    target: { mode: "auto" },
+    resolved: undefined,
+    signature: undefined,
+    status: undefined,
+    message: undefined,
+  };
+}
 /** Drop route constraints when a connector is attached to a different occurrence. */
 export function automaticReconnectionRouting(c: DiagramConnection): Routing {
   return {

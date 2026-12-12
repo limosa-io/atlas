@@ -89,7 +89,7 @@ it("optionally resets all connection routing without mutating the source", async
     style: "polyline",
     points: [{ id: "pin", x: 100, y: 120 }],
     source: { mode: "side", side: "right" },
-    target: { mode: "auto" },
+    target: { mode: "port", portId: "in" },
     label: { t: 0.4, dx: 4, dy: 8 },
     containerPolicy: "avoid",
     resolved: [
@@ -112,6 +112,10 @@ it("optionally resets all connection routing without mutating the source", async
     { type: "layout", view, strategy: "grid" },
     { layoutEngine: () => engine },
   );
+  expect(preserved.connections[0].routing).toMatchObject({
+    source: before.connections[0].routing!.source,
+    target: before.connections[0].routing!.target,
+  });
   expect(preserved.connections[0].routing?.mode).toBe("guided");
   expect(preserved.connections[0].routing?.style).toBe("polyline");
   expect(preserved.connections[0].routing?.points).toEqual(
@@ -128,6 +132,8 @@ it("optionally resets all connection routing without mutating the source", async
   for (const c of reset.connections) {
     expect(c.routing?.mode).toBe("automatic");
     expect(c.routing?.style).toBe("orthogonal");
+    expect(c.routing?.source).toEqual({ mode: "auto" });
+    expect(c.routing?.target).toEqual({ mode: "auto" });
     expect(c.routing?.points).toEqual([]);
     expect(c.bendpoints).toEqual([]);
     expect(c.routing?.resolved).toBeUndefined();
@@ -136,8 +142,7 @@ it("optionally resets all connection routing without mutating the source", async
   }
   expect(reset.connections[0].routing).toMatchObject({
     style: "orthogonal",
-    source: before.connections[0].routing!.source,
-    target: { mode: "auto" },
+
     label: before.connections[0].routing!.label,
     containerPolicy: "avoid",
   });

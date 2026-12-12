@@ -734,3 +734,53 @@ it("keeps a short jog when straightening would crowd a box or a parallel line", 
   removeShortJogs(view, view.nodes, 10);
   expect(edge.routing!.resolved).toHaveLength(4);
 });
+
+it.each([false, true])(
+  "uses a single elbow for offset boxes without crossings (reverse %s)",
+  (reverse) => {
+    const view = fixture().views[0];
+    view.nodes.pop();
+    view.nodes[1].y = 300;
+    const edge = view.connections[0];
+    if (reverse) [edge.source, edge.target] = [edge.target, edge.source];
+    const result = routeView(view);
+    const c = result.connections[0];
+    expect(c.routing?.resolved).toHaveLength(3);
+    expect(c.routing?.status).toBe("ok");
+    expect(c.bendpoints).toEqual(c.routing!.resolved!.slice(1, -1));
+    expect(attachmentPoint(result, c, "source")).toMatchObject(
+      c.routing!.resolved![0],
+    );
+    expect(attachmentPoint(result, c, "target")).toMatchObject(
+      c.routing!.resolved!.at(-1)!,
+    );
+    expect(routeView(result)).toEqual(result);
+  },
+);
+
+it("changes the free end to save a bend while keeping a named source port", () => {
+  const view = fixture().views[0];
+  view.nodes.pop();
+  view.nodes[1].y = 300;
+  view.nodes[0].ports = [
+    { id: "out", name: "Output", side: "right", offset: 0.25 },
+  ];
+  view.connections[0].routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    points: [],
+    source: { mode: "port", portId: "out" },
+  };
+  const result = routeView(view);
+  expect(result.connections[0].routing?.resolved).toEqual([
+    { x: 100, y: 120 },
+    { x: 550, y: 120 },
+    { x: 550, y: 300 },
+  ]);
+  view.connections[0].routing.target = { mode: "side", side: "left" };
+  const fixed = routeView(view);
+  expect(fixed.connections[0].routing?.resolved).toHaveLength(4);
+  expect(attachmentPoint(fixed, fixed.connections[0], "target").side).toBe(
+    "left",
+  );
+});

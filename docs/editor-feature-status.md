@@ -157,11 +157,11 @@ and deleting points participate in undo/redo.
 
 ## Guided modeling and exploration (2026-12-10)
 
-- **Directional quick-add** shows four plus buttons when a model element is hovered or
+- **Directional quick-add** shows four outward-pointing arrows when a model element is hovered or
   selected. After hovering, the buttons stay visible inside the rectangle
   enclosing the element and its buttons until the pointer reaches another node
   or leaves the area. The gaps remain available for canvas interaction.
-  Click a plus button to open the visual element and relationship picker.
+  Click an arrow button to open the visual element and relationship picker.
   The chosen side is shown in the heading; new or reused elements are placed on
   that side, center-aligned, moving farther outward when space is occupied.
   Connectors attach to the facing sides. Reversing the relationship preserves
@@ -171,7 +171,7 @@ and deleting points participate in undo/redo.
 - **Connect to existing** appears above a selected element and starts target
   selection directly. Add buttons disappear while choosing a target. Boundary
   dots remain a separate drag-to-connect control with explanatory tooltips.
-  When choosing a target or dragging from a dot or plus button, an outline
+  When choosing a target or dragging from a dot or arrow button, an outline
   and checkmark identify the compatible element under the pointer.
   Choose the target outline for a precise point, snap to a side midpoint
   to allow spacing along that side, or choose the interior for automatic placement.

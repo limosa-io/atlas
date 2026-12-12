@@ -1,10 +1,20 @@
 import { loadModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fixture } from "../../fixtures/routing.js";
-async function seed(page: any) {
+async function seed(page: any, facingSides = false) {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await loadModel(page, fixture());
+  const model = fixture();
+  // These drag scenarios need four corners around the obstacle. Free
+  // endpoints can now take a two-corner route over the top instead.
+  if (facingSides)
+    model.views[0].connections[0].routing = {
+      mode: "automatic",
+      style: "orthogonal",
+      points: [],
+      source: { mode: "side", side: "right" },
+    };
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(3);
 }
 test("routing inspector preserves points, fixed attachments and undo across reload", async ({
@@ -116,11 +126,9 @@ test("segment editing previews the saved path, cancels and undoes as one action"
     info.project.name === "mobile",
     "Pointer gestures on desktop; inspector alternatives covered on touch",
   );
-  await seed(page);
+  await seed(page, true);
   await page.locator(".vue-flow__edge").dispatchEvent("click");
-  await page
-    .getByRole("button", { name: "Reroute selected", exact: true })
-    .click();
+  await page.getByLabel("Target attachment").selectOption("left");
   await expect(
     page.getByRole("button", { name: "Move bend 4", exact: true }),
   ).toBeVisible();
@@ -187,11 +195,9 @@ test("obstacle-crossing drags show feedback and preserve the original route", as
   page,
 }, info) => {
   test.skip(info.project.name === "mobile", "Mouse drag regression");
-  await seed(page);
+  await seed(page, true);
   await page.locator(".vue-flow__edge").dispatchEvent("click");
-  await page
-    .getByRole("button", { name: "Reroute selected", exact: true })
-    .click();
+  await page.getByLabel("Target attachment").selectOption("left");
   await expect(
     page.getByRole("button", { name: "Move bend 4", exact: true }),
   ).toBeVisible();
@@ -220,11 +226,9 @@ test("dragging an automatic bend pins it without using the inspector", async ({
   page,
 }, info) => {
   test.skip(info.project.name === "mobile", "Mouse drag regression");
-  await seed(page);
+  await seed(page, true);
   await page.locator(".vue-flow__edge").dispatchEvent("click");
-  await page
-    .getByRole("button", { name: "Reroute selected", exact: true })
-    .click();
+  await page.getByLabel("Target attachment").selectOption("left");
   await expect(
     page.getByRole("button", { name: "Move bend 4", exact: true }),
   ).toBeVisible();
@@ -258,11 +262,9 @@ test("adds points on the line and deletes only the selected point", async ({
     info.project.name === "mobile",
     "Double-click and hardware keyboard interaction",
   );
-  await seed(page);
+  await seed(page, true);
   await page.locator(".vue-flow__edge").dispatchEvent("click");
-  await page
-    .getByRole("button", { name: "Reroute selected", exact: true })
-    .click();
+  await page.getByLabel("Target attachment").selectOption("left");
   await expect(
     page.getByRole("button", { name: "Move bend 4", exact: true }),
   ).toBeVisible();

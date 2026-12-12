@@ -12,6 +12,8 @@ test("auto layout optionally resets routing and undoes both changes together", a
   const model = sampleModel();
   model.views[0].connections[0].routing = {
     mode: "manual",
+    source: { mode: "side", side: "top" },
+    target: { mode: "side", side: "bottom" },
     style: "polyline",
     points: [{ id: "bend", x: 300, y: 180 }],
   };
@@ -51,6 +53,10 @@ test("auto layout optionally resets routing and undoes both changes together", a
       .slice(0, 2)
       .map((c: any) => c.routing.style),
   ).toEqual(["polyline", "polyline"]);
+  expect((await savedView()).connections[0].routing).toMatchObject({
+    source: { mode: "side", side: "top" },
+    target: { mode: "side", side: "bottom" },
+  });
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(savedView).toEqual(before);
   await openProjectMenu(page);
@@ -72,6 +78,13 @@ test("auto layout optionally resets routing and undoes both changes together", a
     )
     .toBe(true);
   const after = await savedView();
+  expect(
+    after.connections.every(
+      (c) =>
+        c.routing?.source?.mode === "auto" &&
+        c.routing?.target?.mode === "auto",
+    ),
+  ).toBe(true);
   expect(after.connections.every((c) => c.routing?.status === "ok")).toBe(true);
   expect(after.nodes).not.toEqual(before.nodes);
   await page.getByRole("button", { name: "Undo", exact: true }).click();

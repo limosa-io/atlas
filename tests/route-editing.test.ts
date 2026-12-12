@@ -92,12 +92,14 @@ describe("local connector editing", () => {
       (a, i) => i > 0 && i < path.length - 2 && a.y === path[i + 1].y,
     );
     expect(index).toBeGreaterThan(0);
-    const next = moveSegment(path, index, { x: 0, y: 270 });
+    // Either side of the obstacle is valid. Drag farther into the same lane.
+    const shift = path[index].y < view.nodes[2].y ? -20 : 20;
+    const next = moveSegment(path, index, { x: 0, y: path[index].y + shift });
     const edited = { ...c, routing: editedRoute(view, c, next) };
     const routed = routeView({ ...view, connections: [edited] }).connections[0];
     expect(routed.routing!.status).toBe("ok");
     expect(routed.routing!.resolved).toEqual(next);
-    const moved = moveSegment(next, index, { x: 0, y: 290 });
+    const moved = moveSegment(next, index, { x: 0, y: next[index].y + shift });
     const second = editedRoute(view, routed, moved);
     expect(second.points).toHaveLength(next.length - 2);
     expect(

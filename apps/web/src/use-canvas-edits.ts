@@ -18,6 +18,7 @@ import {
 import { editedRoute } from "../../../packages/core/src/route-editing.js";
 import {
   absolutePins,
+  automaticAttachments,
   attachmentPoint,
   connectionPath,
   insertRoutePoints,
@@ -270,8 +271,7 @@ export function useCanvasEdits(
   }
   function rerouteView() {
     const view = plain(store.view);
-    for (const c of view.connections)
-      c.routing = { ...routeIntent(c), signature: undefined };
+    for (const c of view.connections) c.routing = automaticAttachments(c);
     apply([{ type: "putView", view }]);
   }
   return {

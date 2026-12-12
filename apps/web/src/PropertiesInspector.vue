@@ -616,7 +616,10 @@ const parentChoices = computed(() =>
       </div>
       <div class="model-summary">
         <h3>View settings</h3>
-        <button @click="rerouteView">Reroute view</button>
+        <button
+          title="Set both attachments on every connection to Automatic and keep routing points"
+          @click="rerouteView"
+        >Reroute view</button>
         <label
           ><input type="checkbox" v-model="snapToGrid" />Snap to grid</label
         >

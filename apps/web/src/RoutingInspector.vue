@@ -8,6 +8,7 @@ import {
   type Attachment,
 } from "../../../packages/core/src/model.js";
 import {
+  automaticAttachments,
   routeIntent,
   sides,
   connectionPath,
@@ -224,7 +225,10 @@ function reorder(index: number, delta: number) {
     </fieldset>
     <div class="route-actions">
       <button @click="add">Add routing point</button
-      ><button @click="patch({})">Reroute selected</button
+      ><button
+        title="Set both attachments to Automatic and keep routing points"
+        @click="emit('change', automaticAttachments(connection))"
+      >Reroute selected</button
       ><button
         @click="mode('automatic')"
         :disabled="intent.mode === 'automatic'"

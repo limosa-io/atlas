@@ -892,6 +892,7 @@ async function previewLayout(
       view: store.view,
       direction,
       strategy,
+      automaticRouting: layoutAutomaticRouting.value,
       elements: store.model.elements,
       ids: selected ? store.selected : undefined,
     });
@@ -1434,6 +1435,7 @@ onMounted(async () => {
             <Plus :size="20" /><span>Add</span>
           </button>
           <EditorTools
+            v-model:automatic-routing="layoutAutomaticRouting"
             :model="store.model"
             :view="store.view"
             :ids="store.selected"

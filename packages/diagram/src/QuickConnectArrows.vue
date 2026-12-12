@@ -1,7 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount } from "vue";
 import { useVueFlow, type Position } from "@vue-flow/core";
-import { Plus, Link2 } from "lucide-vue-next";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Link2,
+} from "lucide-vue-next";
 import type { Port } from "../../core/src/model.js";
 const props = defineProps<{ nodeId: string; showConnect?: boolean }>();
 const emit = defineEmits<{
@@ -64,10 +70,10 @@ function finish(event?: PointerEvent) {
 onBeforeUnmount(() => finish());
 
 const directions = [
-  { side: "top", label: "above" },
-  { side: "right", label: "to the right" },
-  { side: "bottom", label: "below" },
-  { side: "left", label: "to the left" },
+  { side: "top", icon: ArrowUp, label: "above" },
+  { side: "right", icon: ArrowRight, label: "to the right" },
+  { side: "bottom", icon: ArrowDown, label: "below" },
+  { side: "left", icon: ArrowLeft, label: "to the left" },
 ] as const;
 </script>
 <template>
@@ -95,7 +101,12 @@ const directions = [
         !$event.detail || !dragging ? emit('choose', direction.side) : undefined
       "
     >
-      <Plus :size="18" :stroke-width="2.5" />
+      <component
+        :is="direction.icon"
+        :size="18"
+        :stroke-width="2.5"
+        aria-hidden="true"
+      />
     </button>
     <button
       v-if="showConnect"

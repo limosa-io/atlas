@@ -21,7 +21,7 @@ async function setup(page: Page, existing = false) {
   };
 }
 
-for (const mode of ["handle", "plus", "guided"]) {
+for (const mode of ["handle", "arrow", "guided"]) {
   test("precise point with " + mode, async ({ page }, info) => {
     const mobile = info.project.name === "mobile";
     test.skip(mobile && mode !== "guided", "Mouse drag");

@@ -1,6 +1,6 @@
 import { layerOf, type Model, type View } from "./schemas.js";
 import { countRouteCrossings } from "./crossing-reduction.js";
-import { markerClearance, routeIntent } from "./routing-geometry.js";
+import { markerClearance, automaticAttachments } from "./routing-geometry.js";
 import { descendants } from "./nesting.js";
 export type LayoutStrategy = "flow" | "grid" | "archimate";
 export const layoutStrategies = [
@@ -81,14 +81,10 @@ export async function layoutView(
   for (const c of view.connections) {
     if (automaticRouting) {
       c.routing = {
-        ...routeIntent(c),
+        ...automaticAttachments(c),
         mode: "automatic",
         style: "orthogonal",
         points: [],
-        resolved: undefined,
-        signature: undefined,
-        status: undefined,
-        message: undefined,
       };
       c.bendpoints = [];
     }

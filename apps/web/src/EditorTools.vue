@@ -28,6 +28,7 @@ import {
   viewpoints,
 } from "../../../packages/core/src/editor.js";
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+const automaticRouting = defineModel<boolean>("automaticRouting", { required: true });
 const props = defineProps<{
   model: Model;
   view: View;
@@ -546,7 +547,15 @@ function presentation(key: string, value: unknown) {
         <label
           ><input type="checkbox" v-model="layoutSelected" />Layout selected
           objects only</label
-        ><button
+        >
+        <label>
+          <input type="checkbox" v-model="automaticRouting" />
+          Use automatic routing and attachments for all connections
+        </label>
+        <p v-if="automaticRouting">
+          Clears manual bends and guided points throughout this view.
+        </p>
+        <button
           @click="
             emit('layout', layoutDirection, layoutSelected, layoutStrategy)
           "
