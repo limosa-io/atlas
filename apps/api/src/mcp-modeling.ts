@@ -23,6 +23,28 @@ import { processModel } from "./processing.js";
 import { projectService } from "./projects.js";
 import type { Repository } from "./db.js";
 
+// Only send presentation data for the requested view to the embedded app.
+// A partial model must never be used as the basis for saved edits.
+function diagramResult(model: Model, viewId: string) {
+  const diagram = inspectDiagram(model, viewId);
+  const view = model.views.find((v) => v.id === viewId)!;
+  const elements = new Set(diagram.elements.map((e) => e.id));
+  const relationships = new Set(diagram.relationships.map((r) => r.id));
+  const snapshot: Model = {
+    id: model.id,
+    name: model.name,
+    languageVersion: model.languageVersion,
+    properties: {},
+    folders: [],
+    views: [
+      { ...view, nodes: view.nodes.map(({ imageData, ...node }) => node) },
+    ],
+    elements: model.elements.filter((e) => elements.has(e.id)),
+    relationships: model.relationships.filter((r) => relationships.has(r.id)),
+  };
+  return { ...diagram, _meta: { atlasDiagram: snapshot } };
+}
+
 export const modelingGuide = {
   format: "atlas-diagram/1",
   workflow: [
@@ -181,7 +203,8 @@ export function registerModelingTools(
     "read_diagram",
     {
       description:
-        "Read one view's elements, relationships, occurrence IDs and geometry without source XML or image bytes. This is an inspection projection, not a replacement model or patch.",
+        "Show an interactive diagram and read one view's elements, relationships, occurrence IDs and geometry without source XML or image bytes. This is an inspection projection, not a replacement model or patch.",
+      _meta: { ui: { resourceUri: "ui://archimate/editor.html" } },
       inputSchema: z.object({ ...project, viewId: z.string().min(1) }),
       annotations: readOnly,
     },
@@ -190,7 +213,7 @@ export function registerModelingTools(
       return {
         projectId,
         revision: p.revision,
-        ...inspectDiagram(p.model, viewId),
+        ...diagramResult(p.model, viewId),
       };
     }),
   );
@@ -295,7 +318,7 @@ export function registerModelingTools(
         revision: saved.revision,
         dryRun,
         commandCount: commands.length,
-        ...inspectDiagram(saved.model, diagram.view.id),
+        ...diagramResult(saved.model, diagram.view.id),
         diagnostics: diagnostics(saved.model),
       };
     }),

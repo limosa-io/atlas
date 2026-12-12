@@ -44,10 +44,10 @@ async function host(page: Page, writable = true) {
     const iframe = document.querySelector("iframe")!;
     const send = (payload: any) =>
       iframe.contentWindow!.postMessage({ jsonrpc: "2.0", ...payload }, "*");
-    (window as any).sendMcpResult = (data: any) =>
+    (window as any).sendMcpResult = (data: any, _meta?: any) =>
       send({
         method: "ui/notifications/tool-result",
-        params: { structuredContent: data, content: [] },
+        params: { structuredContent: data, content: [], _meta },
       });
     (window as any).mcpRequests = [];
     (window as any).mcpContext = [];
@@ -61,12 +61,22 @@ async function host(page: Page, writable = true) {
             protocolVersion: "2026-01-26",
             hostInfo: { name: "Test host", version: "1" },
             hostCapabilities: { serverTools: {} },
-            hostContext: { theme: "light", displayMode: "inline" },
+            hostContext: {
+              theme: "light",
+              displayMode: "inline",
+              availableDisplayModes: ["inline", "fullscreen"],
+            },
           },
         });
       else if (m.method === "ui/notifications/initialized")
         (window as any).sendMcpResult(project);
-      else if (m.method === "tools/call") {
+      else if (m.method === "ui/request-display-mode") {
+        send({ id: m.id, result: { mode: m.params.mode } });
+        send({
+          method: "ui/notifications/host-context-changed",
+          params: { displayMode: m.params.mode, theme: "dark" },
+        });
+      } else if (m.method === "tools/call") {
         (window as any).mcpRequests.push(m.params);
         send({ id: m.id, result: await (window as any).mcpTool(m.params) });
       } else if (m.method === "ui/update-model-context") {
@@ -83,6 +93,7 @@ test("MCP app creates concepts and connections, removes only occurrences and sha
 }, info) => {
   const { frame } = await host(page);
   await expect(frame.locator(".archi-node")).toHaveCount(9);
+  await frame.getByRole("button", { name: "Edit", exact: true }).click();
   await frame.getByLabel("Name", { exact: true }).fill("Agent component");
   await frame.getByRole("button", { name: "Add element", exact: true }).click();
   await expect(frame.locator(".archi-node")).toHaveCount(10);
@@ -123,11 +134,11 @@ test("MCP app respects read-only grants and ignores older revisions", async ({
 }) => {
   const { frame, project } = await host(page, false);
   await expect(frame.getByRole("status")).toContainText("Read only");
-  await expect(
-    frame.getByRole("button", { name: "Add element" }),
-  ).toBeDisabled();
+  await expect(frame.getByRole("button", { name: "Add element" })).toHaveCount(
+    0,
+  );
   await frame.locator(".archi-node").first().click();
-  await expect(frame.getByLabel("Element name")).toBeDisabled();
+  await expect(frame.getByLabel("Selection", { exact: true })).toBeVisible();
   await page.evaluate(
     (project) =>
       (window as any).sendMcpResult({
@@ -178,5 +189,111 @@ test("MCP app opens compact tool results and preserves saved state after a tool 
     );
   });
   await expect(frame.getByRole("alert")).toContainText("Revision conflict");
+  await expect(frame.locator(".archi-node")).toHaveCount(9);
+});
+
+test("Explore shares a focused selection and previews stay isolated", async ({
+  page,
+}, info) => {
+  const { frame, project } = await host(page);
+  await expect(frame.locator(".archi-node")).toHaveCount(9);
+  await expect(frame.getByLabel("Name", { exact: true })).toHaveCount(0);
+  await frame
+    .locator("main")
+    .screenshot({ path: `.impeccable/review/atlas-${info.project.name}.png` });
+  await frame.getByRole("button", { name: "Explore" }).click();
+  await frame.getByLabel("Find in view").fill("case management");
+  await frame.getByRole("button", { name: /Case management/ }).click();
+  await expect(frame.getByText("Customer operations")).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse((window as any).mcpContext.at(-1).content[0].text)
+            .elementId,
+      ),
+    )
+    .toBe("element-4");
+  await page.evaluate((project) => {
+    project.model.name = "Proposed design";
+    (window as any).sendMcpResult(
+      {
+        projectId: project.id,
+        revision: 4,
+        dryRun: true,
+        view: { id: "view-service" },
+      },
+      { atlasDiagram: project.model },
+    );
+  }, project);
+  await expect(frame.getByRole("status")).toContainText("Unsaved preview");
+  await expect(frame.getByText("Proposed design")).toBeVisible();
+  await expect(frame.getByRole("button", { name: "Edit" })).toHaveCount(0);
+  expect(await page.evaluate(() => (window as any).mcpRequests)).toHaveLength(
+    0,
+  );
+  await frame.getByRole("button", { name: "Open saved project" }).click();
+  await expect(frame.getByText(project.model.name)).toBeVisible();
+});
+
+test("Relationship exploration updates host context, zoom and fullscreen work", async ({
+  page,
+}) => {
+  const { frame } = await host(page, false);
+  await frame.getByRole("button", { name: "Explore" }).click();
+  await frame.getByRole("button", { name: "Relationships" }).click();
+  await frame
+    .getByRole("button", { name: /Customer portal \/ Case management/ })
+    .click();
+  await expect(
+    frame.getByText("Source Customer portal · Target Case management"),
+  ).toBeVisible();
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          JSON.parse((window as any).mcpContext.at(-1).content[0].text)
+            .relationshipId,
+      ),
+    )
+    .toBe("relationship-3-4");
+  const node = frame.locator(".archi-node").first();
+  const width = (await node.boundingBox())!.width;
+  await frame.getByRole("button", { name: "Zoom in" }).click();
+  await expect
+    .poll(async () => (await node.boundingBox())!.width)
+    .toBeGreaterThan(width);
+  await frame.getByRole("button", { name: "Fullscreen" }).click();
+  await expect(frame.locator("html")).toHaveAttribute("data-theme", "dark");
+  await frame.getByRole("button", { name: "Exit fullscreen" }).click();
+  await expect(frame.locator("main")).not.toHaveClass(/fullscreen/);
+});
+
+test("Opening the saved project keeps the requested diagram", async ({
+  page,
+}) => {
+  const { frame, project } = await host(page);
+  await expect(frame.locator(".archi-node")).toHaveCount(9);
+  const saved = structuredClone(project);
+  saved.model.views.unshift({
+    ...saved.model.views[0],
+    id: "first",
+    labels: { en: "Other view" },
+    nodes: [],
+    connections: [],
+  });
+  await page.evaluate(
+    ({ project, saved }) => {
+      (window as any).sendMcpResult(
+        { projectId: project.id, revision: 4, view: { id: "view-service" } },
+        { atlasDiagram: project.model },
+      );
+      (window as any).sendMcpResult(saved);
+    },
+    { project, saved },
+  );
+  await expect(frame.getByLabel("View", { exact: true })).toHaveValue(
+    "view-service",
+  );
   await expect(frame.locator(".archi-node")).toHaveCount(9);
 });

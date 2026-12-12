@@ -32,7 +32,7 @@ export function createServer(repo: Repository, grant: Grant) {
       );
     return repo.get(grant.owner, id);
   };
-  const result = (value: any) => {
+  const result = ({ _meta, ...value }: any) => {
     const data = value?.model
       ? {
           ...value,
@@ -42,6 +42,7 @@ export function createServer(repo: Repository, grant: Grant) {
     return {
       content: [{ type: "text" as const, text: JSON.stringify(data) }],
       structuredContent: data,
+      ...(_meta ? { _meta } : {}),
     };
   };
   const run = (fn: (args: any) => any) => async (args: any) => {

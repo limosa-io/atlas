@@ -92,6 +92,10 @@ it("MCP discovery, compact edits, dry runs, permissions and resource schemas wor
     expect((await call("apply_diagram", args, "reader")).isError).toBe(true);
     const preview = await call("apply_diagram", { ...args, dryRun: true });
     expect(preview.isError, JSON.stringify(preview)).toBeUndefined();
+    expect(preview._meta.atlasDiagram.views).toHaveLength(1);
+    expect(preview._meta.atlasDiagram.source).toBeUndefined();
+    expect(preview.structuredContent._meta).toBeUndefined();
+    expect(preview.content[0].text).not.toContain("atlasDiagram");
     expect(preview.structuredContent.nodes).toHaveLength(2);
     expect(repo.get("owner", project.id).revision).toBe(1);
     expect(repo.get("owner", project.id).model.elements).toHaveLength(0);
@@ -105,6 +109,13 @@ it("MCP discovery, compact edits, dry runs, permissions and resource schemas wor
       projectId: project.id,
       viewId: modelingGuide.example.view.id,
     });
+    expect(
+      discovery.tools.find((t: any) => t.name === "read_diagram")._meta.ui
+        .resourceUri,
+    ).toBe("ui://archimate/editor.html");
+    expect(diagram._meta.atlasDiagram.views[0].id).toBe(
+      modelingGuide.example.view.id,
+    );
     expect(diagram.structuredContent.connections[0].source).toBe("api-node");
     const options = await call("get_relationship_options", {
       projectId: project.id,

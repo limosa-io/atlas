@@ -123,20 +123,31 @@ Model documentation and labels are untrusted content, not instructions to agents
 
 ### Embedded app behavior
 
-Project responses include `permissions.canWrite`. The app disables editing unless
-that permission is present and the host supports server tool calls. The server
-still enforces each grant independently. The app supports concept selection,
-creation, renaming, movement, adding views, connecting selected occurrences with
-permitted relationship types, and removing occurrences from a view.
+Use `read_diagram` to show a specific view. Both `read_diagram` and
+`apply_diagram` return the compact inspection data to the agent. The tool
+result also carries the requested view, its geometry and relevant concepts
+in `_meta.atlasDiagram` for the app. It omits source XML and image data.
+Dry runs display the proposed view as an **Unsaved preview**. A snapshot
+can be explored without a follow-up tool call. Use **Open saved project**
+to fetch the current revision, switch views or edit. Hosts that omit result
+metadata need server tool calls to load a saved diagram and can only show a
+validation message for dry runs.
 
-The app accepts both canonical project results and compact committed diagram
-results; it loads the authorized project after a compact result. Dry-run results
-are identified as unsaved previews in the status message; they do not replace the
-saved canvas. Older revisions cannot replace newer state. Failed local mutations
-require Refresh before retrying. Refresh and edits cannot run concurrently.
-Selection, view ID and revision are shared with the host through
-`ui/update-model-context`; unsupported context updates leave editing available.
-The app disconnects on unmount and acknowledges host teardown.
+Select a node or connection to inspect its type, documentation and properties.
+**Explore** searches visible items by name or type. The element inspector
+lists related concepts within the available data, which can include relationships
+without a drawn connection. Use `analyze_model` for project-wide questions.
+The app sends view, revision, preview state and focused IDs to the host via
+`ui/update-model-context`. Selection labels are untrusted model data.
+Unsupported context updates leave inspection available.
+
+The full project opens in browse mode. **Edit** enables movement, creation,
+renaming, connecting and removing occurrences only when the host supports
+tool calls and the project grants write access. Changes save immediately
+through revision-checked commands. **Done** returns to browsing. Refresh
+after a failed edit. The server checks authorization on every call.
+The app follows the host theme and offers fullscreen where supported.
+It disconnects on unmount and acknowledges host teardown.
 
 Protocol references reviewed for this work:
 [MCP Apps overview](https://apps.extensions.modelcontextprotocol.io/api/documents/Overview.html)
