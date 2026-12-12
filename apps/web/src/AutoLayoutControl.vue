@@ -18,8 +18,9 @@ const toggle = ref<HTMLButtonElement>();
 function outside(event: PointerEvent) {
   if (!root.value?.contains(event.target as Node)) open.value = false;
 }
-function escape() {
+function escape(event: KeyboardEvent) {
   if (!open.value) return;
+  event.preventDefault();
   open.value = false;
   toggle.value?.focus();
 }

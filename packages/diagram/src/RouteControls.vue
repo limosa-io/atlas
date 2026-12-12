@@ -128,6 +128,8 @@ function start(e: PointerEvent, h: (typeof handles.value)[number]) {
       if (a.y === b.y) point.x = h.point.x;
       else if (a.x === b.x) point.y = h.point.y;
     }
+    if (dragPosition.value?.x === point.x && dragPosition.value.y === point.y)
+      return;
     dragPosition.value = point;
     next = pathFor(h, point);
     emit("preview", next);

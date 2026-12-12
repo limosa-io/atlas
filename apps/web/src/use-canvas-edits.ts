@@ -1,5 +1,5 @@
 import type { NodeDragEvent, ViewportTransform } from "@vue-flow/core";
-import { ref, type Ref } from "vue";
+import { ref, shallowRef, type Ref } from "vue";
 import {
   applyCommands,
   type Command,
@@ -191,7 +191,7 @@ export function useCanvasEdits(
   function setRouting(id: string, routing: Routing) {
     const c = store.view.connections.find((c) => c.id === id);
     if (!c) return;
-    apply([
+    return apply([
       {
         type: "putConnection",
         viewId: store.view.id,
@@ -203,7 +203,8 @@ export function useCanvasEdits(
     const c = store.view.connections.find((c) => c.id === id);
     if (c) setRouting(id, { ...routeIntent(c), label });
   }
-  function editRoute(
+  const pendingPath = shallowRef<{ id: string; points: Point[] }>();
+  async function editRoute(
     id: string,
     event:
       | { kind: "point" | "insert"; index: number; point: Point }
@@ -215,7 +216,15 @@ export function useCanvasEdits(
       try {
         const routing = editedRoute(plain(store.view), plain(c), event.points);
         store.error = "";
-        setRouting(id, routing);
+        // The drag grip clears its local preview on release. Keep the validated
+        // path visible until the history transaction supplies the accepted one.
+        const submitted = { id, points: event.points };
+        pendingPath.value = submitted;
+        try {
+          await setRouting(id, routing);
+        } finally {
+          if (pendingPath.value === submitted) pendingPath.value = undefined;
+        }
       } catch (e) {
         store.error = (e as Error).message;
       }
@@ -276,6 +285,7 @@ export function useCanvasEdits(
     setRouting,
     setLabelPosition,
     editRoute,
+    pendingPath,
     rerouteView,
   };
 }

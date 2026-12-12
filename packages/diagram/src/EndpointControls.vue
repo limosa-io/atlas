@@ -1,18 +1,21 @@
+<script lang="ts">
+import type { Port } from "../../core/src/model.js";
+export type EndpointMove = Pick<Port, "side" | "offset"> & {
+  end: "source" | "target";
+  nodeId: string;
+};
+</script>
 <script setup lang="ts">
+import { boundaryHit } from "./boundary-hit.js";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { EdgeLabelRenderer, useVueFlow } from "@vue-flow/core";
 import type { Point } from "../../core/src/model.js";
-const props = defineProps<{ points: Point[] }>();
-const emit = defineEmits<{
-  move: [
-    value: {
-      end: "source" | "target";
-      nodeId: string;
-      side: "left" | "right" | "top" | "bottom";
-      offset: number;
-    },
-  ];
+const props = defineProps<{
+  points: Point[];
+  previewMove?: (move?: EndpointMove) => boolean;
 }>();
+const emit = defineEmits<{ move: [value: EndpointMove] }>();
+const compatible = ref<boolean>();
 const { screenToFlowCoordinate, viewport } = useVueFlow();
 const active = ref<"source" | "target">();
 const candidate = ref<{
@@ -26,6 +29,8 @@ const endpoints = computed(() => [props.points[0], props.points.at(-1)!]);
 const preview = computed(() => candidate.value?.point ?? cursor.value);
 let cleanup: (() => void) | undefined;
 function cancel() {
+  if (active.value) props.previewMove?.();
+  compatible.value = undefined;
   cleanup?.();
   cleanup = undefined;
   active.value = undefined;
@@ -34,6 +39,7 @@ function cancel() {
 }
 onBeforeUnmount(cancel);
 function locate(event: PointerEvent) {
+  const prior = candidate.value;
   cursor.value = screenToFlowCoordinate({ x: event.clientX, y: event.clientY });
   candidate.value = undefined;
   let nearest = 25;
@@ -47,52 +53,18 @@ function locate(event: PointerEvent) {
     const distance = Math.hypot(event.clientX - x, event.clientY - y);
     if (distance > nearest) continue;
     nearest = distance;
-    const sides = [
-      {
-        side: "left" as const,
-        distance: Math.abs(event.clientX - rect.left),
-        x: rect.left,
-        y,
-      },
-      {
-        side: "right" as const,
-        distance: Math.abs(event.clientX - rect.right),
-        x: rect.right,
-        y,
-      },
-      {
-        side: "top" as const,
-        distance: Math.abs(event.clientY - rect.top),
-        x,
-        y: rect.top,
-      },
-      {
-        side: "bottom" as const,
-        distance: Math.abs(event.clientY - rect.bottom),
-        x,
-        y: rect.bottom,
-      },
-    ].sort((a, b) => a.distance - b.distance);
-    const hit = sides[0];
-    const vertical = hit.side === "left" || hit.side === "right";
-    const span = vertical ? rect.height : rect.width;
-    const margin = Math.min((12 * viewport.value.zoom) / span, 0.25);
-    let offset = Math.max(
-      margin,
-      Math.min(
-        1 - margin,
-        vertical ? (y - rect.top) / span : (x - rect.left) / span,
-      ),
+    const hit = boundaryHit(
+      node.dataset.id!,
+      rect,
+      event,
+      viewport.value.zoom,
+      prior,
     );
-    if (Math.abs(offset - 0.5) * span < 8) offset = 0.5;
     candidate.value = {
-      nodeId: node.dataset.id!,
+      nodeId: hit.nodeId,
       side: hit.side,
-      offset,
-      point: screenToFlowCoordinate({
-        x: vertical ? hit.x : rect.left + offset * rect.width,
-        y: vertical ? rect.top + offset * rect.height : hit.y,
-      }),
+      offset: hit.offset,
+      point: screenToFlowCoordinate(hit.screen),
     };
   }
 }
@@ -105,7 +77,24 @@ function start(end: "source" | "target", event?: PointerEvent) {
   function move(e: PointerEvent) {
     if (origin && Math.hypot(e.clientX - origin.x, e.clientY - origin.y) > 4)
       moved = true;
+    const previous = candidate.value;
     locate(e);
+    const target = candidate.value;
+    if (
+      previous?.nodeId === target?.nodeId &&
+      previous?.side === target?.side &&
+      previous?.offset === target?.offset
+    )
+      return;
+    const valid = props.previewMove?.(
+      target && {
+        end,
+        nodeId: target.nodeId,
+        side: target.side,
+        offset: target.offset,
+      },
+    );
+    compatible.value = target ? valid : undefined;
   }
   function finish(e: PointerEvent) {
     if (dragging && !moved) {
@@ -114,7 +103,6 @@ function start(end: "source" | "target", event?: PointerEvent) {
     }
     locate(e);
     const target = candidate.value;
-    cancel();
     if (target)
       emit("move", {
         end,
@@ -122,6 +110,7 @@ function start(end: "source" | "target", event?: PointerEvent) {
         side: target.side,
         offset: target.offset,
       });
+    cancel();
   }
   function down(e: PointerEvent) {
     if (dragging) return;
@@ -154,7 +143,7 @@ function start(end: "source" | "target", event?: PointerEvent) {
 </script>
 <template>
   <path
-    v-if="active && preview"
+    v-if="active && preview && !compatible"
     :d="`M${endpoints[active === 'source' ? 1 : 0].x},${endpoints[active === 'source' ? 1 : 0].y} L${preview.x},${preview.y}`"
     class="endpoint-preview"
   />
@@ -163,6 +152,7 @@ function start(end: "source" | "target", event?: PointerEvent) {
       v-for="(point, index) in endpoints"
       :key="index"
       class="endpoint-control nodrag nopan"
+      v-show="!compatible"
       :class="{ active: active === (index ? 'target' : 'source') }"
       :aria-label="
         index ? 'Move target connection point' : 'Move source connection point'
@@ -179,6 +169,7 @@ function start(end: "source" | "target", event?: PointerEvent) {
     <span
       v-if="active && preview"
       class="endpoint-drop"
+      :class="{ invalid: compatible === false }"
       :style="{
         transform: `translate(-50%, -50%) translate(${preview.x}px, ${preview.y}px) scale(${1 / viewport.zoom})`,
       }"
@@ -186,14 +177,17 @@ function start(end: "source" | "target", event?: PointerEvent) {
     <span
       v-if="active"
       class="endpoint-instruction"
+      :class="{ attached: compatible }"
       role="status"
       :style="{
         transform: `translate(-50%, -100%) translate(${endpoints[active === 'source' ? 0 : 1].x}px, ${endpoints[active === 'source' ? 0 : 1].y - 24 / viewport.zoom}px) scale(${1 / viewport.zoom})`,
       }"
       >{{
-        candidate
-          ? "Release or click to attach here"
-          : "Choose a component edge · Esc to cancel"
+        compatible === false
+          ? "Cannot attach here"
+          : candidate
+            ? "Release or click to attach here"
+            : "Choose a component edge · Esc to cancel"
       }}</span
     >
   </EdgeLabelRenderer>
@@ -247,6 +241,10 @@ function start(end: "source" | "target", event?: PointerEvent) {
   pointer-events: none;
   z-index: 1006;
 }
+.endpoint-drop.invalid {
+  border-color: var(--danger, #a73535);
+  background: var(--panel, white);
+}
 .endpoint-instruction {
   position: absolute;
   padding: 5px 8px;
@@ -258,6 +256,9 @@ function start(end: "source" | "target", event?: PointerEvent) {
   pointer-events: none;
   z-index: 1007;
   transform-origin: bottom center;
+}
+.endpoint-instruction.attached {
+  clip-path: inset(50%);
 }
 .endpoint-preview {
   fill: none;

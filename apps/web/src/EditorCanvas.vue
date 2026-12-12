@@ -1,8 +1,11 @@
 <script setup lang="ts">
+import { computed, ref, watch } from "vue";
+import { connectionHit, type ConnectionPick } from "./connection-hit";
 import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
 import {
   VueFlow,
+  useVueFlow,
   type Connection,
   type Edge,
   type FlowEvents,
@@ -18,6 +21,8 @@ const props = defineProps<{
   gridSize?: number;
   snapToGrid: boolean;
   connecting?: boolean;
+  connectStart?: string;
+  endpointTarget?: string;
   isValidConnection: (connection: Connection) => boolean;
 }>();
 const emit = defineEmits<{
@@ -35,7 +40,8 @@ const emit = defineEmits<{
   nodeDragStart: [event: FlowEvents["nodeDragStart"]];
   nodeDrag: [event: FlowEvents["nodeDrag"]];
   nodeDragStop: [event: FlowEvents["nodeDragStop"]];
-  connect: [event: FlowEvents["connect"]];
+  previewConnection: [connection?: ConnectionPick];
+  connect: [event: ConnectionPick];
   edgeUpdateStart: [event: FlowEvents["edgeUpdateStart"]];
   edgeUpdate: [event: FlowEvents["edgeUpdate"]];
   edgeUpdateEnd: [event: FlowEvents["edgeUpdateEnd"]];
@@ -66,6 +72,97 @@ const emit = defineEmits<{
       | { kind: "path"; points: Point[] },
   ];
 }>();
+const { vueFlowRef, connectionStartHandle, connectionPosition, viewport } =
+  useVueFlow();
+const guidedHover = ref<ReturnType<typeof connectionHit>>();
+type PointerLocation = { clientX: number; clientY: number } | TouchEvent;
+function guidedPoint(event: PointerLocation) {
+  const point = "changedTouches" in event ? event.changedTouches[0] : event;
+  if (!point) return;
+  if (props.connectStart)
+    guidedHover.value = connectionHit(
+      point,
+      viewport.value.zoom,
+      guidedHover.value?.boundary,
+    );
+}
+const hoverHit = computed<ReturnType<typeof connectionHit>>((previous) => {
+  if (!connectionStartHandle.value) {
+    return props.connectStart ? guidedHover.value : undefined;
+  }
+  const bounds = vueFlowRef.value?.getBoundingClientRect();
+  const { x, y } = connectionPosition.value;
+  if (!bounds || !Number.isFinite(x) || !Number.isFinite(y)) return;
+  return connectionHit(
+    { clientX: bounds.left + x, clientY: bounds.top + y },
+    viewport.value.zoom,
+    previous?.boundary,
+    true,
+  );
+});
+const connectionTarget = computed(() => hoverHit.value?.id);
+const candidate = computed<ConnectionPick | undefined>((old) => {
+  const start = connectionStartHandle.value;
+  const hit = hoverHit.value;
+  const from = start?.nodeId ?? props.connectStart;
+  if (!from || !hit || hit.id === from) return;
+  const c: ConnectionPick =
+    start?.type === "target"
+      ? {
+          source: hit.id,
+          target: from,
+          sourceHandle: hit.handle ?? null,
+          targetHandle: start.id ?? null,
+          boundary: hit.boundary,
+        }
+      : {
+          source: from,
+          target: hit.id,
+          sourceHandle: start?.id ?? null,
+          targetHandle: hit.handle ?? null,
+          boundary: hit.boundary,
+        };
+  if (
+    old &&
+    old.source === c.source &&
+    old.target === c.target &&
+    old.sourceHandle === c.sourceHandle &&
+    old.targetHandle === c.targetHandle &&
+    old.boundary?.side === c.boundary?.side &&
+    old.boundary?.offset === c.boundary?.offset
+  )
+    return old;
+  return props.isValidConnection(c) ? c : undefined;
+});
+watch(candidate, (c) => emit("previewConnection", c));
+watch(
+  () => props.connectStart,
+  () => {
+    guidedHover.value = undefined;
+  },
+);
+function guidedDrop(id: string, event: PointerLocation) {
+  if (!props.connectStart) return false;
+  guidedPoint(event);
+  if (!candidate.value || candidate.value.target !== id) return false;
+  emit("connect", candidate.value);
+  return true;
+}
+function clickNode(e: FlowEvents["nodeClick"]) {
+  if (!guidedDrop(e.node.id, e.event)) emit("nodeClick", e);
+}
+const marker = computed(() => {
+  const hit = candidate.value?.boundary;
+  if (!hit) return;
+  const { side, offset } = hit;
+  return {
+    left:
+      side === "left" ? "0" : side === "right" ? "100%" : offset * 100 + "%",
+    top: side === "top" ? "0" : side === "bottom" ? "100%" : offset * 100 + "%",
+    transform: "translate(-50%,-50%) scale(" + 1 / viewport.value.zoom + ")",
+  };
+});
+
 let touchStart: { x: number; y: number } | undefined;
 function startTouch(event: TouchEvent) {
   const touch = event.touches[0];
@@ -91,7 +188,8 @@ function endTouch(event: TouchEvent) {
   if (!node?.dataset.id) return;
   // Use the tap itself; browsers can suppress synthesized clicks on rapid taps.
   event.preventDefault();
-  emit("touchNodeSelect", node.dataset.id);
+  if (!guidedDrop(node.dataset.id, touch))
+    emit("touchNodeSelect", node.dataset.id);
 }
 </script>
 <template>
@@ -103,7 +201,10 @@ function endTouch(event: TouchEvent) {
     @edgeContextMenu="emit('edgeContextMenu', $event)"
     @paneContextMenu="emit('paneContextMenu', $event)"
     @moveStart="emit('moveStart', $event)"
-    @nodeClick="emit('nodeClick', $event)"
+    @nodeMouseEnter="guidedPoint($event.event)"
+    @nodeMouseMove="guidedPoint($event.event)"
+    @nodeMouseLeave="guidedHover = undefined"
+    @nodeClick="clickNode"
     @nodeDoubleClick="emit('nodeDoubleClick', $event)"
     @selectionEnd="emit('selectionEnd', $event)"
     @edgeClick="emit('edgeClick', $event)"
@@ -120,6 +221,7 @@ function endTouch(event: TouchEvent) {
     :snap-to-grid="snapToGrid"
     :zoom-on-double-click="!connecting"
     :snap-grid="[gridSize ?? 10, gridSize ?? 10]"
+    :connection-radius="8 / viewport.zoom"
     :is-valid-connection="isValidConnection"
     :min-zoom="0.15"
     :max-zoom="3"
@@ -136,7 +238,20 @@ function endTouch(event: TouchEvent) {
         @rename="emit('rename', props.id, $event)"
         @port-move="emit('portMove', props.id, $event)"
         @port-add="emit('portAdd', props.id, $event)"
-        @resize="emit('resize', props.id, $event)" /></template
+        @resize="emit('resize', props.id, $event)" />
+      <span
+        v-if="
+          endpointTarget === props.id ||
+          (candidate && connectionTarget === props.id)
+        "
+        class="connection-target"
+        aria-hidden="true" />
+      <span
+        v-if="marker && connectionTarget === props.id"
+        class="endpoint-drop creation-point"
+        :class="{ snapped: candidate?.boundary?.offset === 0.5 }"
+        :style="marker"
+        aria-hidden="true" /></template
     ><template #edge-archimate="props"
       ><ArchiEdge
         v-bind="props"

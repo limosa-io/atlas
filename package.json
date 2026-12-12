@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "concurrently -k \"npm:dev:api\" \"npm:dev:web\"",
+    "dev": "node scripts/dev.mjs",
     "dev:web": "vite --config apps/web/vite.config.ts --host 0.0.0.0",
     "dev:api": "tsx watch apps/api/src/main.ts",
     "build": "vue-tsc --noEmit && vite build --config apps/web/vite.config.ts && tsc -p tsconfig.server.json && npm run build:mcp && node scripts/precompress.mjs",

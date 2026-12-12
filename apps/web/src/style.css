@@ -841,7 +841,7 @@ dd {
     display: none;
   }
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .mobile-only {
     display: inline-flex;
   }
@@ -901,26 +901,8 @@ dd {
   .brand span {
     display: none;
   }
-  .toolbar button {
-    min-height: 40px;
-  }
-  .canvas-heading button {
-    min-height: 40px;
-  }
-  .canvas-heading {
-    height: 54px;
-  }
-  .statusbar {
-    font-size: 10px;
-  }
   .toolbar-group {
     border: 0;
-  }
-  .toolbar {
-    flex-wrap: wrap;
-  }
-  .canvas-heading > div {
-    gap: 7px;
   }
   .pane-heading {
     min-height: 55px;
@@ -939,26 +921,6 @@ dd {
   }
   .account {
     padding: 7px;
-  }
-  .toolbar button {
-    min-height: 44px;
-    font-size: 11px;
-    padding: 7px 9px;
-  }
-  .canvas-tools {
-    order: 4;
-    flex-basis: 100%;
-    border-top: 1px solid var(--border) !important;
-    margin-top: 4px;
-    padding-top: 5px;
-    justify-content: center;
-  }
-  .canvas-tools button {
-    flex: 1;
-  }
-  .statusbar {
-    padding: 6px 10px;
-    gap: 12px;
   }
   .desktop-only {
     display: none;
@@ -1019,30 +981,6 @@ dd {
 }
 
 @media (max-width: 600px) {
-  .toolbar {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    gap: 5px;
-  }
-  .toolbar > .toolbar-group:first-child {
-    grid-column: 1;
-  }
-  .toolbar > .toolbar-group:nth-child(2) {
-    grid-column: 2;
-  }
-  .toolbar > .canvas-tools {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    margin: 0;
-    padding: 0;
-    border: 0 !important;
-    min-width: 0;
-  }
-  .toolbar > .canvas-tools button {
-    padding: 7px 5px;
-    gap: 4px;
-    font-size: 11px;
-  }
   .canvas-heading button,
   .account {
     min-height: 44px;
@@ -1062,30 +1000,7 @@ dd {
   }
 }
 
-.mobile-zoom-strip {
-  display: none;
-}
-@media (max-width: 600px) {
-  .vue-flow__controls {
-    display: none;
-  }
-  .mobile-zoom-strip {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 52px;
-    padding: 4px 8px;
-    background: var(--canvas);
-    border-top: 1px solid var(--border);
-  }
-  .mobile-zoom-strip button {
-    width: 44px;
-    height: 44px;
-    padding: 8px;
-  }
-}
-
-@media (min-width: 601px) and (max-width: 900px) {
+@media (min-width: 601px) and (max-width: 1100px) {
   .canvas-heading button,
   .account {
     min-height: 44px;
@@ -1175,9 +1090,52 @@ dd {
 .connecting-elements .vue-flow__node.connection-source {
   cursor: crosshair;
 }
-.connecting-elements .vue-flow__node.connection-candidate:hover {
+.connecting-elements:not(:has(.connection-source)) .vue-flow__node.connection-candidate:hover {
   outline: 2px dashed var(--accent);
   outline-offset: 4px;
+}
+.vue-flow:has(.endpoint-control.active) .quick-connect-arrows {
+  display: none;
+}
+.vue-flow:has(.connection-target) .vue-flow__connectionline {
+  visibility: hidden;
+}
+.connection-route-preview,
+.connection-route-preview * {
+  pointer-events: none;
+}
+.creation-point {
+  background: var(--accent);
+  border-color: var(--panel);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.creation-point.snapped {
+  border-radius: 3px;
+}
+.connection-target {
+  position: absolute;
+  inset: -5px;
+  pointer-events: none;
+  border: 3px solid var(--accent);
+  border-radius: 6px;
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.connection-target::after {
+  content: "✓";
+  position: absolute;
+  top: -12px;
+  right: -12px;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 0 0 2px var(--panel);
+  font: bold 16px/1 sans-serif;
+  pointer-events: none;
 }
 .connecting-elements .vue-flow__node.connection-unavailable {
   cursor: not-allowed;
@@ -1187,14 +1145,8 @@ dd {
   pointer-events: none;
   visibility: hidden;
 }
-@media (max-width: 900px) {
-  .canvas-heading {
-    height: auto;
-    min-height: 54px;
-    row-gap: 4px;
-    padding-top: 4px;
-    padding-bottom: 4px;
-  }
+@media (max-width: 1100px) {
+
   .connection-guide-actions button {
     min-height: 44px;
   }
@@ -1215,48 +1167,9 @@ dd {
 .toolbar .canvas-tools > button:last-child {
   gap: 0.3em;
 }
-@media (max-width: 900px) {
+@media (max-width: 1100px) {
   .workbench {
     min-height: 0;
-  }
-  .topbar {
-    min-height: 54px;
-    padding: 4px 10px;
-    gap: 6px;
-  }
-  .toolbar {
-    padding: 4px 6px;
-    gap: 4px;
-  }
-  .toolbar-group {
-    padding: 0;
-    gap: 3px;
-  }
-  .toolbar button {
-    min-width: 44px;
-    padding-inline: 6px;
-  }
-  .canvas-heading > details > summary {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    min-height: 44px;
-    padding: 6px;
-  }
-  .canvas-heading > details[open] > summary {
-    background: var(--active);
-    border-color: var(--active-border);
-  }
-  .canvas-heading :is(.editor-tools-panel, .arrange-menu),
-  .toolbar .auto-layout-options {
-    position: fixed;
-    inset: auto 8px max(8px, env(safe-area-inset-bottom));
-    width: auto;
-    max-width: none;
-    max-height: min(62dvh, calc(100dvh - 220px));
-    overflow: auto;
-    overscroll-behavior: contain;
-    border-radius: 10px;
   }
   .workbench
     :is(
@@ -1270,14 +1183,8 @@ dd {
   .relationship-picker button {
     min-height: 44px;
   }
-  .statusbar {
-    padding-block: 4px max(4px, env(safe-area-inset-bottom));
-  }
 }
 @media (max-width: 600px) {
-  .toolbar > .canvas-tools .auto-layout-toggle {
-    flex: 0 0 44px;
-  }
   .connection-guide-actions {
     gap: 2px;
   }
@@ -1285,89 +1192,213 @@ dd {
     padding: 4px;
     font-size: 12px;
   }
-  .toolbar .selection-word,
-  .canvas-heading > div:first-child span,
-  .canvas-heading > button span,
-  .canvas-caption {
+}
+@media (max-height: 480px) and (max-width: 1100px) {
+  .canvas-pane .picker-docked {
+    position: fixed !important;
+    inset: auto 0 0 !important;
+    max-height: 48dvh !important;
+  }
+}
+
+#compact-bar {
+  display: none;
+}
+#project-menu:not([popover]) {
+  display: contents;
+}
+
+@media (max-width: 1100px) {
+  #compact-bar {
+    display: flex;
+    min-height: 52px;
+    gap: 2px;
+    padding: 4px 6px;
+  }
+  #compact-bar .project-heading {
+    padding-inline: 5px;
+  }
+  #compact-bar .compact-status {
+    color: var(--muted);
+    font-size: 11px;
+  }
+  #compact-bar :is(strong, .compact-status) {
+    display: block;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  #compact-bar .status-dot {
+    display: inline-block;
+    margin-right: 5px;
+  }
+  #compact-bar .toolbar-group {
+    gap: 0;
+    padding: 0;
+  }
+  #compact-bar button,
+  .canvas-heading > button,
+  .canvas-heading > div:first-child button,
+  .canvas-heading > details > summary {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 4px;
+    border: 0;
+    background: transparent;
+  }
+  #compact-bar .connect-toggle {
+    background: var(--active);
+    color: var(--active-ink);
+    padding-inline: 10px;
+  }
+  #compact-bar .connect-toggle.active,
+  .canvas-heading > .add-element {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+  #project-menu[popover] {
+    position: fixed;
+    inset: 6px auto auto 6px;
+    margin: 0;
+    width: min(360px, 100vw - 12px);
+    max-height: calc(100dvh - 12px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    color: var(--ink);
+    background: var(--panel);
+    box-shadow: 0 8px 30px #152b4033;
+  }
+  #project-menu::backdrop {
+    background: #20323f44;
+  }
+  #project-menu .topbar {
+    display: grid;
+    grid-template-columns: auto 1fr 1fr auto;
+    gap: 8px;
+    padding: 12px;
+  }
+  #project-menu .close-project {
+    width: 44px;
+    height: 44px;
+  }
+  #project-menu .theme-toggle,
+  #project-menu .account {
+    grid-column: span 2;
+    min-height: 44px;
+    padding-inline: 4px;
+    font-size: 13px;
+  }
+  #project-menu .project-heading {
+    grid-column: span 2;
+    min-width: 0;
+  }
+  #project-menu .theme-toggle span {
+    display: inline;
+  }
+  #project-menu .toolbar {
+    display: block;
+    padding: 0 12px;
+    border: 0;
+  }
+  #project-menu .toolbar-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+    padding: 10px 0;
+  }
+  #project-menu .canvas-tools {
+    border-top: 1px solid var(--border);
+  }
+  #project-menu .toolbar .icon-button {
+    width: auto;
+  }
+  #project-menu .toolbar button {
+    min-height: 44px;
+    font-size: 13px;
+    padding-inline: 6px;
+  }
+  #project-menu .selection-word {
     display: none;
   }
-  .canvas-heading {
+  #project-menu .auto-layout-control {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+  }
+  #project-menu .auto-layout-apply {
+    flex: 1;
+  }
+  #project-menu .auto-layout-toggle {
+    min-width: 48px;
+  }
+  #project-menu .auto-layout-options {
+    position: static;
+    width: 100%;
+    max-width: none;
+    box-shadow: none;
+  }
+
+  .canvas-pane :is(.diagram-legend, .diagram-overview, .cancel-routing) {
+    bottom: calc(68px + env(safe-area-inset-bottom));
+  }
+  .canvas-caption,
+  .canvas-pane .vue-flow__controls,
+  .canvas-heading > div:first-child > span {
+    display: none;
+  }
+  .canvas-pane > .canvas-heading {
+    height: auto;
+    min-height: 54px;
+    order: 1;
     flex-wrap: nowrap;
-    gap: 3px;
-    padding: 3px 6px;
-    min-height: 51px;
+    padding: 5px 4px max(5px, env(safe-area-inset-bottom));
+    gap: 0;
+    justify-content: space-evenly;
+    background: var(--panel);
+    border-top: 1px solid var(--border);
+    border-bottom: 0;
   }
   .canvas-heading > div:first-child {
     flex: none;
     min-width: 0;
   }
+  .canvas-heading > button,
+  .canvas-heading > div:first-child button,
   .canvas-heading > details > summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
     font-size: 11px;
-    padding-inline: 4px;
+    gap: 3px;
   }
-  .canvas-heading > button {
-    padding: 6px;
+  .canvas-heading > details[open] > summary,
+  .canvas-heading > details > summary:hover,
+  .canvas-heading > button:not(.add-element):hover {
+    background: var(--active);
   }
-  .previous-view svg {
-    display: block;
-  }
-  .mobile-view-name {
-    margin-left: auto;
-    padding-left: 6px;
-    font-size: 12px;
-    font-weight: 600;
-    overflow: hidden;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  .canvas-heading :is(.editor-tools-panel, .arrange-menu) {
+    position: fixed;
+    inset: auto 8px calc(66px + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    max-height: min(70dvh, 100dvh - 130px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 10px;
   }
 }
-@media (max-width: 379px), (min-width: 601px) and (max-width: 900px) {
-  .toolbar > .toolbar-group:first-child button span {
+@media (max-width: 419px) {
+  #compact-bar .connect-toggle span,
+  .canvas-heading > button span,
+  .canvas-heading > details > summary span,
+  .canvas-heading > div:first-child button span {
     position: absolute;
     clip-path: inset(50%);
     width: 1px;
     height: 1px;
     overflow: hidden;
-  }
-  .canvas-tools button:not(.auto-layout-toggle) > svg {
-    display: none;
-  }
-}
-@media (min-width: 601px) and (max-width: 900px) {
-  .canvas-heading {
-    padding-inline: 6px;
-    gap: 4px;
-  }
-  .canvas-heading > button {
-    padding-inline: 6px;
-  }
-  .toolbar .selection-word {
-    display: none;
-  }
-  .toolbar-group {
-    gap: 2px;
-  }
-  .toolbar button {
-    padding-inline: 4px;
-  }
-  .toolbar {
-    justify-content: space-between;
-  }
-  .toolbar button {
-    font-size: 11px;
-  }
-}
-@media (max-height: 480px) and (max-width: 900px) {
-  .canvas-heading :is(.editor-tools-panel, .arrange-menu),
-  .toolbar .auto-layout-options {
-    max-height: 70dvh;
-  }
-  .canvas-caption {
-    display: none;
-  }
-  .canvas-pane .picker-docked {
-    position: fixed !important;
-    inset: auto 0 0 !important;
-    max-height: 48dvh !important;
   }
 }

@@ -1,3 +1,4 @@
+import { openProjectMenu, projectAction } from "./project-menu";
 import { test as base, expect } from "@playwright/test";
 import { buildApp } from "../../apps/api/src/app.js";
 import { configSchema } from "../../apps/api/src/config.js";
@@ -222,11 +223,12 @@ test("cloud account saves and signs out while retaining local work", async ({
   await expect(page.getByText("owner@example.org")).toBeVisible();
   await button("Save to cloud").click();
   await expect(page.locator(".save-state")).toContainText("Cloud project");
-  await button("Cloud & account").click();
+  await projectAction(page, "Cloud & account");
   await expect(
     page.getByRole("button", { name: /Architecture Revision/ }),
   ).toBeVisible();
   await button("Sign out").click();
+  await openProjectMenu(page);
   await expect(button("Sign in")).toBeVisible();
   expect(oauth.repo.db.prepare("SELECT * FROM sessions").all()).toHaveLength(0);
   await page.reload();
@@ -255,7 +257,7 @@ test("design library saves new designs and imports and exports another project",
   await button("Create model").click();
   await expect(dialog).toHaveCount(0);
   expect(oauth.repo.list("owner").map((p) => p.name)).toContain("Operations");
-  await page.locator(".account").click();
+  await projectAction(page, "Cloud & account");
   const chooser = page.waitForEvent("filechooser");
   await button("Import").click();
   await (
@@ -270,7 +272,7 @@ test("design library saves new designs and imports and exports another project",
   await button("Open imported model").click();
   await expect(dialog).toHaveCount(0);
   expect(oauth.repo.list("owner").map((p) => p.name)).toContain("Network");
-  await page.locator(".account").click();
+  await projectAction(page, "Cloud & account");
   await expect(dialog.locator("article")).toHaveCount(3);
   await expect(dialog.locator(".preview img").first()).toBeVisible();
   await expect(dialog.locator(".preview img").first()).toHaveJSProperty(

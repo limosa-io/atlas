@@ -225,7 +225,7 @@ test("phone controls fit and a cancelled drag leaves the diagram unchanged", asy
     await page.setViewportSize({ width, height });
     for (const control of await page
       .locator(
-        ".toolbar button, .canvas-heading > button, .mobile-zoom-strip button:visible",
+        "#compact-bar button, .canvas-heading > button, .canvas-heading > details > summary",
       )
       .all()) {
       await expect(control).toBeInViewport({ ratio: 0.99 });

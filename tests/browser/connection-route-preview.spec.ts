@@ -50,7 +50,7 @@ for (const finish of [
     } else if (finish === "outside click") {
       await picker.getByRole("button", { name: /^Flow/ }).focus();
       await expect(path).toHaveCSS("stroke-dasharray", "6px, 4px");
-      const header = page.locator(".topbar");
+      const header = page.locator(".topbar:visible");
       const position = { x: 4, y: 4 };
       if (info.project.name === "mobile") await header.tap({ position });
       else await header.click({ position });

@@ -150,35 +150,6 @@ const directions = [
     height: 44px;
   }
 }
-.quick-connect-arrow::before {
-  content: "";
-  position: absolute;
-  /* Narrow hover bridge keeps the add button reachable without covering the dot. */
-  width: 12px;
-  height: 26px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-.quick-connect-arrow.top::before {
-  top: 100%;
-}
-.quick-connect-arrow.bottom::before {
-  bottom: 100%;
-}
-.quick-connect-arrow.left::before,
-.quick-connect-arrow.right::before {
-  width: 26px;
-  height: 12px;
-  top: 50%;
-  transform: translateY(-50%);
-}
-.quick-connect-arrow.left::before {
-  left: 100%;
-}
-.quick-connect-arrow.right::before {
-  left: auto;
-  right: 100%;
-}
 .quick-connect-arrow.top {
   left: 50%;
   top: calc(-1 * var(--quick-distance) * var(--quick-scale));
@@ -195,6 +166,7 @@ const directions = [
   left: calc(100% + var(--quick-distance) * var(--quick-scale));
   top: 50%;
 }
+.archi-node.near-quick-connect .quick-connect-arrow,
 .archi-node:hover .quick-connect-arrow,
 .archi-node.selected .quick-connect-arrow,
 .archi-node:focus-within .quick-connect-arrow {
@@ -246,6 +218,7 @@ const directions = [
 .vue-flow__node:has(
   > .archi-node.quick-connect-enabled:not(.container):is(
       :hover,
+      .near-quick-connect,
       .selected,
       :focus-within
     )

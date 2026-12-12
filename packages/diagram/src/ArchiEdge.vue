@@ -8,6 +8,7 @@ import {
   EdgeLabelRenderer,
   type Position,
 } from "@vue-flow/core";
+import { useRouteTransition } from "./use-route-transition.js";
 import { edgeNotation } from "./edge-notation.js";
 import { bridgePath, crossingGapRadius, routeBounds } from "./crossings.js";
 import RelationshipLabel from "./RelationshipLabel.vue";
@@ -71,12 +72,20 @@ const endpointHandles = computed(() => {
 const previewIssue = computed(() =>
   preview.value ? props.data?.routeIssue?.(preview.value) : undefined,
 );
+const moving = useRouteTransition(
+  () => props.data?.routing?.resolved,
+  () => !!props.data?.previewRouting,
+);
+const editingPath = computed(() => preview.value ?? props.data?.pendingPath);
 const routed = computed(
   () =>
-    preview.value ?? props.data?.routing?.resolved ?? props.data?.displayPoints,
+    editingPath.value ??
+    moving.value ??
+    props.data?.routing?.resolved ??
+    props.data?.displayPoints,
 );
 const labelPosition = computed(() =>
-  !preview.value && props.data?.labelPosition
+  !editingPath.value && !moving.value && props.data?.labelPosition
     ? props.data.labelPosition
     : routed.value?.length
       ? pathLabel(routed.value, props.data?.routing?.label)
@@ -87,11 +96,14 @@ const labelPosition = computed(() =>
 );
 const gapBounds = computed(() => routeBounds(routed.value ?? []));
 const gaps = computed(() =>
-  preview.value ? [] : (props.data?.crossingGaps ?? []),
+  editingPath.value || moving.value ? [] : (props.data?.crossingGaps ?? []),
 );
 const path = computed(() =>
   routed.value?.length
-    ? bridgePath(routed.value, preview.value ? [] : props.data?.crossingBridges)
+    ? bridgePath(
+        routed.value,
+        editingPath.value || moving.value ? [] : props.data?.crossingBridges,
+      )
     : props.data?.bendpoints?.length
       ? `M${props.sourceX},${props.sourceY} ${props.data.bendpoints.map((p: any) => `L${p.x},${p.y}`).join(" ")} L${props.targetX},${props.targetY}`
       : getSmoothStepPath(props)[0],
@@ -221,11 +233,12 @@ const startArrow = computed(() => notation.value.start);
   </EdgeLabelRenderer>
   <EndpointControls
     v-if="selected && data?.canEdit && routed?.length"
-    :points="data.routing.resolved"
+    :points="data.endpointOrigin ?? data.routing.resolved"
+    :preview-move="data.previewEndpoint"
     @move="emit('endpoint-move', $event)"
   />
   <RouteControls
-    v-if="selected && data?.canEdit && routed?.length"
+    v-if="selected && data?.canEdit && !data.endpointOrigin && routed?.length"
     :points="data.routing.resolved"
     :pins="data.pins ?? []"
     :endpoints="endpointHandles"

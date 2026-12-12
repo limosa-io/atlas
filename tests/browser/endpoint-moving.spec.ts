@@ -70,7 +70,45 @@ test("move actual endpoints by dragging or click placement; cancel and undo pres
   });
   if (info.project.name === "mobile") await target.tap();
   else await target.click();
+  const destination = page.locator('.vue-flow__node[data-id="target-1"]');
+  const cue = destination.locator(".connection-target");
+  const paths = () =>
+    page
+      .locator(".vue-flow__edge-path")
+      .evaluateAll((lines) => lines.map((line) => line.getAttribute("d")));
+  const original = await paths();
+  // A single jump to the new box may show the saved path while solving,
+  // then only the final obstacle-aware route.
+  const frames = await page.evaluateHandle(() => {
+    const path = document.querySelector(
+      '[data-id="c-0"] .vue-flow__edge-path',
+    )!;
+    const seen = new Set<string>();
+    const frame = () => {
+      seen.add(path.getAttribute("d")!);
+      handle = requestAnimationFrame(frame);
+    };
+    let handle = requestAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(handle);
+      return [...seen];
+    };
+  });
+  await destination.hover();
+  await expect(
+    destination.locator(".quick-connect-arrow").first(),
+  ).toBeHidden();
+  await expect(cue).toBeVisible();
+  await expect(page.locator(".endpoint-preview")).toHaveCount(0);
+  await expect.poll(paths).not.toEqual(original);
+  await page.waitForTimeout(180);
+  const completed = (await paths())[0];
+  const displayed = await frames.evaluate((stop) => stop());
+  expect(displayed).toContain(completed);
+  expect(displayed.filter((d) => d !== original[0])).toEqual([completed]);
   await page.keyboard.press("Escape");
+  await expect(cue).toHaveCount(0);
+  await expect.poll(paths).toEqual(original);
   await expect(page.locator(".endpoint-instruction")).toHaveCount(0);
   expect((await savedModel(page))!.views[0].connections[0].target).toBe(
     "target-0",
@@ -87,7 +125,16 @@ test("move actual endpoints by dragging or click placement; cancel and undo pres
   await page.mouse.move(other!.x, other!.y + other!.height * 0.7, {
     steps: 10,
   });
+  await expect(cue).toBeVisible();
+  await expect(page.locator(".endpoint-preview")).toHaveCount(0);
+  await page.waitForTimeout(300);
+  const proposed = await paths();
+  expect(proposed).not.toEqual(original);
+  expect((await savedModel(page))!.views[0].nodes[2].ports ?? []).toEqual([]);
+  await page.screenshot({ path: info.outputPath("repoint.png") });
   await page.mouse.up();
+  await expect(cue).toHaveCount(0);
+  await expect.poll(paths).toEqual(proposed);
   await expect
     .poll(async () => (await savedModel(page))!.views[0].connections[0].target)
     .toBe("target-1");

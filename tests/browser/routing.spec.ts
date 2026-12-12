@@ -14,6 +14,19 @@ test("routing inspector preserves points, fixed attachments and undo across relo
   page.on("pageerror", (e) => errors.push(e.message));
   await seed(page);
   const edge = page.locator(".vue-flow__edge");
+  const mobile = info.project.name === "mobile";
+  const closeInspector = async () => {
+    if (mobile)
+      await page.getByRole("button", { name: "Close properties" }).click();
+  };
+  const historyAction = async (name: "Undo" | "Redo") => {
+    await closeInspector();
+    await page.getByRole("button", { name, exact: true }).click();
+    if (mobile)
+      await page
+        .getByRole("button", { name: "Properties", exact: true })
+        .click();
+  };
   await edge.dispatchEvent("click");
   await page
     .getByRole("button", { name: "Reroute selected", exact: true })
@@ -35,9 +48,9 @@ test("routing inspector preserves points, fixed attachments and undo across relo
     .getByLabel("X", { exact: true });
   await x.fill("180");
   await x.press("Tab");
-  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await historyAction("Undo");
   await expect(x).not.toHaveValue("180");
-  await page.getByRole("button", { name: "Redo", exact: true }).click();
+  await historyAction("Redo");
   await expect(x).toHaveValue("180");
   await page.waitForTimeout(500);
   await page.reload();
@@ -83,6 +96,7 @@ test("routing inspector preserves points, fixed attachments and undo across relo
     .getByRole("button", { name: "Remove from view", exact: true })
     .click();
   await expect(page.locator(".vue-flow__edge")).toHaveCount(0);
+  await closeInspector();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".vue-flow__edge")).toHaveCount(1);
   await page.locator(".vue-flow__edge").dispatchEvent("click");
@@ -124,9 +138,21 @@ test("segment editing previews the saved path, cancels and undoes as one action"
   await page.mouse.move(x, y + 60, { steps: 10 });
   await expect(path).not.toHaveAttribute("d", before!);
   const preview = await path.getAttribute("d");
+  const release = await path.evaluateHandle((line) => {
+    const changes = new Set<string>();
+    const observer = new MutationObserver(() =>
+      changes.add(line.getAttribute("d")!),
+    );
+    observer.observe(line, { attributes: true, attributeFilter: ["d"] });
+    return () => {
+      observer.disconnect();
+      return [...changes];
+    };
+  });
   await page.mouse.up();
   await expect(page.getByLabel("Routing mode")).toHaveValue("guided");
   await expect(path).toHaveAttribute("d", preview!);
+  expect(await release.evaluate((stop) => stop())).not.toContain(before);
   const count = await page.locator(".routing-inspector fieldset").count();
   const next = (await grip.boundingBox())!;
   await page.mouse.move(next.x + next.width / 2, next.y + next.height / 2);

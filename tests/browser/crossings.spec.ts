@@ -1,6 +1,14 @@
+import { instantiateExample } from "../../packages/examples/src/index.js";
 import { loadModel } from "./recovery";
 import { test, expect } from "@playwright/test";
-import { crossingFixture } from "../../fixtures/crossings.js";
+import {
+  automaticCrossingFixture,
+  crossingFixture,
+  sharedSideFixture,
+  crowdedRequirementFixture,
+  mixedTurnsFixture,
+  denseFixture,
+} from "../../fixtures/crossings.js";
 
 test("crossings have transparent underpasses while remaining selectable", async ({
   page,
@@ -48,4 +56,149 @@ test("crossings have transparent underpasses while remaining selectable", async 
     path: `test-results/crossings-${info.project.name}-dark.png`,
     fullPage: true,
   });
+});
+
+test("automatic rerouting moves attachments and removes the crossing on the canvas", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, automaticCrossingFixture());
+  await expect(page.locator(".archi-node")).toHaveCount(4);
+  await page.locator('.vue-flow__edge[data-id="c"]').dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  const edge = page.locator(".vue-flow__edge-path#c");
+  // Wait for the worker result. The unsolved preview can have several
+  // collinear legs that still intersect the vertical connector.
+  await expect(edge).toHaveAttribute(
+    "d",
+    /M\d+,200 L\d+,-\d+ L\d+,-\d+ L\d+,200/,
+  );
+  await expect(edge).not.toHaveAttribute("mask");
+  await expect(
+    page.locator(".vue-flow__edge-path#vertical"),
+  ).not.toHaveAttribute("d", /C/);
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  await page.screenshot({ path: info.outputPath("optimized.png") });
+});
+
+test("shared-side turns reach their box in order without bridges", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, sharedSideFixture());
+  await expect(page.locator(".archi-node")).toHaveCount(3);
+  await page.locator('.vue-flow__edge[data-id="lane3"]').dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  await expect(page.locator(".vue-flow__edge-path#lane3")).toHaveAttribute(
+    "d",
+    "M576,441 L576,751 L648,751",
+  );
+  await expect(page.locator(".vue-flow__edge-path[mask]")).toHaveCount(0);
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  await page.screenshot({ path: info.outputPath("turns.png") });
+});
+
+test("incoming lines and the dashed return line share a side without crossing", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, mixedTurnsFixture());
+  await expect(page.locator(".archi-node")).toHaveCount(6);
+  await page.locator('.vue-flow__edge[data-id="e3"]').dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeEnabled();
+  await expect(page.locator(".vue-flow__edge-path#e3")).toHaveAttribute(
+    "d",
+    /^M564,488 L564,\d+ L648,\d+$/,
+  );
+  await expect(page.locator(".vue-flow__edge-path[mask]")).toHaveCount(0);
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  await page.screenshot({ path: info.outputPath("mixed.png") });
+});
+
+test("Cloud migration reroutes both connectors without a bridge", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, instantiateExample("cloud-migration"));
+  const edge = page.locator(
+    '.vue-flow__edge[data-id="overview-relationship-14"]',
+  );
+  await edge.dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeEnabled();
+  await expect(page.locator(".vue-flow__edge-path")).toHaveCount(8);
+  await expect(page.locator(".vue-flow__edge-path[mask]")).toHaveCount(0);
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  await page.screenshot({ path: info.outputPath("migration.png") });
+});
+
+test("the dense grid shows the accepted group of routes", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, denseFixture(11));
+  await expect(page.locator(".archi-node")).toHaveCount(12);
+  await page.locator('.vue-flow__edge[data-id="e0"]').dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeEnabled();
+  await expect(page.locator(".vue-flow__edge-path")).toHaveCount(15);
+  await expect
+    .poll(() => page.locator("mask[id$='-crossings'] circle").count())
+    .toBeLessThanOrEqual(2);
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  await page.screenshot({ path: info.outputPath("dense.png") });
+});
+
+test("the seven connections beside a requirement have no overlapping bridges", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, crowdedRequirementFixture());
+  await expect(page.locator(".archi-node")).toHaveCount(7);
+  await page.locator('.vue-flow__edge[data-id="e3"]').dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  await expect(
+    page.getByRole("button", { name: "Undo", exact: true }),
+  ).toBeEnabled();
+  await expect(page.locator(".vue-flow__edge-path#e3")).toHaveAttribute(
+    "d",
+    /^M76,38 L76,363\.333 L184,363\.333$/,
+  );
+  const gaps = await page
+    .locator("mask[id$='-crossings'] circle")
+    .evaluateAll((nodes) => nodes.map((n) => Number(n.getAttribute("cy"))));
+  expect(gaps.every((y) => y < 330)).toBe(true);
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  await page.screenshot({ path: info.outputPath("crowded.png") });
 });

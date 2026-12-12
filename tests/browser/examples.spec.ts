@@ -1,3 +1,4 @@
+import { openProjectMenu, projectAction } from "./project-menu";
 import { savedModel } from "./recovery";
 import { instantiateExample } from "../../packages/examples/src/index";
 import { test, expect } from "@playwright/test";
@@ -5,7 +6,7 @@ test("filter, open independent local copies and recover an example", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Examples", exact: true }).click();
+  await projectAction(page, "Examples");
   await page.getByLabel("Search", { exact: true }).fill("Cloud migration");
   await expect(
     page.getByRole("status").filter({ hasText: "1 examples" }),
@@ -16,14 +17,16 @@ test("filter, open independent local copies and recover an example", async ({
   });
   await page.getByRole("button", { name: "Open editable copy" }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
+  await openProjectMenu(page);
   await expect(
     page.getByRole("button", { name: "Cloud migration", exact: true }),
   ).toBeVisible();
   await page.reload();
+  await openProjectMenu(page);
   await expect(
     page.getByRole("button", { name: "Cloud migration", exact: true }),
   ).toBeVisible();
-  await page.getByRole("button", { name: "Examples", exact: true }).click();
+  await projectAction(page, "Examples");
   await page.getByLabel("Search", { exact: true }).fill("no matching example");
   await expect(
     page.getByText("No examples match.", { exact: false }),
@@ -37,7 +40,7 @@ test("routes the identity example before displaying and saving it", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Examples", exact: true }).click();
+  await projectAction(page, "Examples");
   await page
     .getByLabel("Search", { exact: true })
     .fill("Identity and access management");
@@ -73,7 +76,7 @@ test("opens every distinct architecture and exposes its source context", async (
   const { examples } = await import("../../packages/examples/src/index");
   await page.goto("/");
   for (const entry of examples) {
-    await page.getByRole("button", { name: "Examples", exact: true }).click();
+    await projectAction(page, "Examples");
     await page.getByLabel("Search", { exact: true }).fill(entry.title);
     await page.getByText("Sources and adaptation", { exact: true }).click();
     await expect(

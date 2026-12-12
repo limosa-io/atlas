@@ -3,6 +3,8 @@ import { defineAsyncComponent } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import {
   Activity,
+  Menu,
+  Group,
   Moon,
   Sun,
   Check,
@@ -10,8 +12,8 @@ import {
   Download,
   FilePlus,
   LayoutGrid,
+  GalleryHorizontal,
   Link,
-  Minus,
   MoreHorizontal,
   PanelLeft,
   Plus,
@@ -27,6 +29,7 @@ import {
   computed,
   nextTick,
   onMounted,
+  onUnmounted,
   reactive,
   ref,
   toRefs,
@@ -112,9 +115,31 @@ const paletteDragging = ref(false);
 const canvasPane = ref<HTMLElement>();
 const location = window.location;
 const store = useEditor();
+const compactScreen = window.matchMedia("(max-width: 1100px)");
+const compact = ref(compactScreen.matches);
+const projectMenu = ref<HTMLElement>();
+const projectToggle = ref<HTMLButtonElement>();
+function resizeWorkbench() {
+  compact.value = compactScreen.matches;
+}
+compactScreen.addEventListener("change", resizeWorkbench);
+onUnmounted(() => compactScreen.removeEventListener("change", resizeWorkbench));
+
+function finishMenuAction(event: MouseEvent) {
+  const button = (event.target as Element).closest("button");
+  if (
+    !compact.value ||
+    !button ||
+    button.matches(".project-name, .auto-layout-toggle")
+  ) return;
+  projectMenu.value?.hidePopover();
+  projectToggle.value?.focus();
+}
+
 const {
   fitView,
   onNodesInitialized,
+  dimensions,
   zoomIn,
   zoomOut,
   panBy,
@@ -130,6 +155,14 @@ onNodesInitialized(() => {
   if (canvasReady.value) return;
   canvasReady.value = true;
   void fitView({ padding: 0.3 });
+});
+// Keep the same diagram point centered through rotation and drawer breakpoints.
+watch(dimensions, (size, previous) => {
+  if (!canvasReady.value || !previous.width || size.width === previous.width) return;
+  panBy({
+    x: (size.width - previous.width) / 2,
+    y: (size.height - previous.height) / 2,
+  });
 });
 const navigation = ref(false),
   inspector = ref(false),
@@ -162,6 +195,7 @@ const {
   setRouting,
   setLabelPosition,
   editRoute,
+  pendingPath,
   rerouteView,
 } = useCanvasEdits(store, {
   snapToGrid,
@@ -257,6 +291,10 @@ function endpointName(id: string) {
   return e ? label(e) || humanize(e.type) : n?.label || "Visual frame";
 }
 const {
+  previewConnection,
+  previewView,
+  previewEndpoint,
+  endpointPreview,
   pendingConnection,
   previewType,
   pickerDocked,
@@ -296,6 +334,10 @@ const { nodes, displayNodes, edges } = useDiagramRendering(store, {
   portEditing,
   snapToGrid,
   pendingConnection,
+  pendingPath,
+  previewView,
+  previewEndpoint,
+  endpointPreview,
   previewType,
   connectMode,
   connectStart,
@@ -1018,6 +1060,7 @@ useEditorKeyboard(store, {
   duplicate,
   remove,
   cancelInteractions(e) {
+    if (compact.value && projectMenu.value?.matches(":popover-open")) return;
     cancelledNodeDrag.value = true;
     guides.value = [];
     geometryEpoch.value++;
@@ -1099,147 +1142,194 @@ onMounted(async () => {
     @choose="chooseContext"
   />
   <div class="workbench">
-    <header class="topbar" :inert="!!modal">
-      <AtlasBrand />
+    <header id="compact-bar" class="topbar" :inert="!!modal">
+      <button
+        ref="projectToggle"
+        popovertarget="project-menu"
+        aria-label="Project menu"
+      >
+        <Menu :size="21" />
+      </button>
+      <button v-if="viewHistory.length" aria-label="Back" @click="previousView">
+        <ChevronLeft :size="20" />
+      </button>
       <div class="project-heading">
-        <input
-          v-if="rename"
-          :value="store.model.name"
-          aria-label="Model name"
-          @change="
-            apply([
-              {
-                type: 'renameModel',
-                name: ($event.target as HTMLInputElement).value,
-              },
-            ]);
-            rename = false;
-          "
-          @blur="rename = false"
-        /><button
-          v-else
-          class="project-name quiet"
-          @click="rename = true"
-          title="Rename model"
-        >
-          {{ store.model.name }}</button
-        ><span class="save-state"
+        <strong>{{ label(store.view) }}</strong>
+        <span v-if="compact" class="compact-status"
           ><span class="status-dot" />{{
-            store.cloud ? "Cloud project" : "Local project"
-          }}<span class="save-detail"> · {{ store.status }}</span></span
+            busy ? "Working…" : store.status
+          }}</span
         >
       </div>
-      <button
-        class="theme-toggle quiet"
-        :aria-label="
-          theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-        "
-        :title="
-          theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
-        "
-        @click="toggleTheme"
-      >
-        <Sun v-if="theme === 'dark'" :size="17" aria-hidden="true" />
-        <Moon v-else :size="17" aria-hidden="true" />
-        <span>{{ theme === "dark" ? "Light mode" : "Dark mode" }}</span>
-      </button>
-      <button
-        class="account"
-        :title="
-          store.session.email ||
-          'Save diagrams in the cloud and connect an MCP assistant'
-        "
-        aria-haspopup="dialog"
-        @click="cloudDialog"
-      >
-        <Cloud :size="17" /><span>{{
-          store.session.email ? "Cloud & account" : "Sign in"
-        }}</span>
-      </button>
     </header>
+    <div
+      id="project-menu"
+      ref="projectMenu"
+      :popover="compact ? 'auto' : undefined"
+      :inert="!!modal"
+      @click.capture="finishMenuAction"
+    >
+      <header class="topbar">
+        <AtlasBrand />
+        <div class="project-heading">
+          <input
+            v-if="rename"
+            :value="store.model.name"
+            aria-label="Model name"
+            @change="
+              apply([
+                {
+                  type: 'renameModel',
+                  name: ($event.target as HTMLInputElement).value,
+                },
+              ]);
+              rename = false;
+            "
+            @blur="rename = false"
+          /><button
+            v-else
+            class="project-name quiet"
+            @click="rename = true"
+            title="Rename model"
+          >
+            {{ store.model.name }}</button
+          ><span class="save-state"
+            ><span class="status-dot" />{{
+              store.cloud ? "Cloud project" : "Local project"
+            }}<span class="save-detail"> · {{ store.status }}</span></span
+          >
+        </div>
+        <button
+          v-if="compact"
+          class="quiet close-project"
+          aria-label="Close project menu"
+        >
+          <X :size="18" />
+        </button>
+        <button
+          class="theme-toggle quiet"
+          :aria-label="
+            theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+          "
+          :title="
+            theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'
+          "
+          @click="toggleTheme"
+        >
+          <Sun v-if="theme === 'dark'" :size="17" aria-hidden="true" />
+          <Moon v-else :size="17" aria-hidden="true" />
+          <span>{{ theme === "dark" ? "Light mode" : "Dark mode" }}</span>
+        </button>
+        <button
+          class="account"
+          :title="
+            store.session.email ||
+            'Save diagrams in the cloud and connect an MCP assistant'
+          "
+          aria-haspopup="dialog"
+          @click="cloudDialog"
+        >
+          <Cloud :size="17" /><span>{{
+            store.session.email ? "Cloud & account" : "Sign in"
+          }}</span>
+        </button>
+      </header>
 
-    <div class="toolbar" :inert="!!modal">
-      <div class="toolbar-group">
-        <button
-          :disabled="busy"
-          @click="files.chooseFile(() => fileInput?.click())"
-        >
-          <Upload :size="16" /><span>Import</span></button
-        ><button
-          @click="
-            modal = 'export';
-            ack = false;
-          "
-        >
-          <Download :size="16" /><span>Export</span></button
-        ><input
-          ref="fileInput"
-          class="sr-only"
-          type="file"
-          accept=".xml,.archimate,.zip,.json"
-          aria-label="Import model file"
-          @change="openFile"
-        /><button @click="modal = 'examples'">Examples</button>
-        <button
-          class="icon-button"
-          :title="store.session.email ? 'New cloud model' : 'New local model'"
-          :aria-label="store.session.email ? 'New cloud model' : 'New local model'"
-          @click="modal = 'new'"
-        >
-          <FilePlus :size="17" />
-        </button>
-      </div>
-      <div class="toolbar-group">
-        <button
-          class="icon-button"
-          :disabled="!store.canUndo"
-          aria-label="Undo"
-          title="Undo (Ctrl+Z)"
-          @click="store.undo"
-        >
-          <Undo2 :size="17" /></button
-        ><button
-          class="icon-button"
-          :disabled="!store.canRedo"
-          aria-label="Redo"
-          title="Redo (Ctrl+Shift+Z)"
-          @click="store.redo"
-        >
-          <Redo2 :size="17" />
-        </button>
-      </div>
-      <div class="toolbar-group canvas-tools">
-        <button
-          :class="{ active: connectMode }"
-          :aria-pressed="connectMode"
-          title="Connect elements: choose a source, then a target"
-          @click="
-            connectMode = !connectMode;
-            connectStart = undefined;
-            pendingConnection = undefined;
-            notice = '';
-          "
-        >
-          <Link :size="16" />Connect
-        </button>
-        <AutoLayoutControl
-          v-model:strategy="layoutStrategy"
-          v-model:direction="layoutDirection"
-          v-model:automatic-routing="layoutAutomaticRouting"
-          :busy="busy"
-          @apply="layout"
-        />
-        <button @click="analysis()"><Activity :size="16" />Analyze</button>
-        <button
-          aria-label="Group selection"
-          :disabled="!store.selected.length"
-          @click="
-            groupName = 'New group';
-            modal = 'group';
-          "
-        >
-          Group<span class="selection-word">selection</span>
-        </button>
+      <div class="toolbar" :inert="!!modal">
+        <div class="toolbar-group">
+          <button
+            :disabled="busy"
+            @click="files.chooseFile(() => fileInput?.click())"
+          >
+            <Upload :size="16" /><span>Import</span></button
+          ><button
+            @click="
+              modal = 'export';
+              ack = false;
+            "
+          >
+            <Download :size="16" /><span>Export</span></button
+          ><input
+            ref="fileInput"
+            class="sr-only"
+            type="file"
+            accept=".xml,.archimate,.zip,.json"
+            aria-label="Import model file"
+            @change="openFile"
+          /><button @click="modal = 'examples'">
+            <GalleryHorizontal v-if="compact" :size="16" />Examples
+          </button>
+          <button
+            class="icon-button"
+            :title="store.session.email ? 'New cloud model' : 'New local model'"
+            :aria-label="
+              store.session.email ? 'New cloud model' : 'New local model'
+            "
+            @click="modal = 'new'"
+          >
+            <FilePlus :size="17" /><span class="mobile-only">New model</span>
+          </button>
+        </div>
+        <Teleport defer to="#compact-bar" :disabled="!compact">
+          <div class="toolbar-group">
+            <button
+              class="icon-button"
+              :disabled="!store.canUndo"
+              aria-label="Undo"
+              title="Undo (Ctrl+Z)"
+              @click="store.undo"
+            >
+              <Undo2 :size="17" /></button
+            ><button
+              class="icon-button"
+              :disabled="!store.canRedo"
+              aria-label="Redo"
+              title="Redo (Ctrl+Shift+Z)"
+              @click="store.redo"
+            >
+              <Redo2 :size="17" />
+            </button>
+          </div>
+        </Teleport>
+        <div class="toolbar-group canvas-tools">
+          <Teleport defer to="#compact-bar" :disabled="!compact">
+            <button
+              class="connect-toggle"
+              aria-label="Connect"
+              :class="{ active: connectMode }"
+              :aria-pressed="connectMode"
+              title="Connect elements: choose a source, then a target"
+              @click="
+                connectMode = !connectMode;
+                connectStart = undefined;
+                pendingConnection = undefined;
+                notice = '';
+              "
+            >
+              <Link :size="16" /><span>Connect</span>
+            </button>
+          </Teleport>
+          <AutoLayoutControl
+            v-model:strategy="layoutStrategy"
+            v-model:direction="layoutDirection"
+            v-model:automatic-routing="layoutAutomaticRouting"
+            :busy="busy"
+            @apply="layout"
+          />
+          <button @click="analysis()"><Activity :size="16" />Analyze</button>
+          <button
+            aria-label="Group selection"
+            :disabled="!store.selected.length"
+            @click="
+              groupName = 'New group';
+              modal = 'group';
+            "
+          >
+            <Group v-if="compact" :size="16" />Group<span class="selection-word"
+              >selection</span
+            >
+          </button>
+        </div>
       </div>
     </div>
     <div v-if="store.error" class="message error" role="alert">
@@ -1313,21 +1403,35 @@ onMounted(async () => {
               class="mobile-only icon-button"
               aria-label="Open navigation"
               @click="
+                tab = 'model';
                 navigation = true;
                 inspector = false;
               "
             >
-              <PanelLeft :size="18" /></button
+              <PanelLeft :size="19" /><span>Model</span></button
             ><span>{{ label(store.view) }}</span
             ><span class="view-label">Diagram view</span>
           </div>
           <button
+            v-if="!compact"
             class="quiet previous-view"
             aria-label="Back"
             :disabled="!viewHistory.length"
             @click="previousView"
           >
             <ChevronLeft :size="18" /><span>Back</span>
+          </button>
+          <button
+            v-if="compact"
+            class="add-element"
+            aria-label="Add element"
+            @click="
+              tab = 'palette';
+              navigation = true;
+              inspector = false;
+            "
+          >
+            <Plus :size="20" /><span>Add</span>
           </button>
           <EditorTools
             :model="store.model"
@@ -1339,6 +1443,8 @@ onMounted(async () => {
             @locate="locateOccurrence"
             @fit="fitView({ nodes: store.selected, padding: 0.3 })"
             @error="store.error = $event"
+            @zoom-in="zoomIn()"
+            @zoom-out="zoomOut()"
             @overview="showOverview = !showOverview"
             @layout="previewLayout"
           />
@@ -1364,6 +1470,13 @@ onMounted(async () => {
             @change="apply"
             @error="store.error = $event"
           />
+          <button
+            v-if="compact"
+            aria-label="Fit diagram"
+            @click="fitView({ padding: 0.3 })"
+          >
+            <Scan :size="18" /><span>Fit</span>
+          </button>
           <button
             class="quiet"
             aria-label="Properties"
@@ -1392,8 +1505,8 @@ onMounted(async () => {
                 : "1. Select the source element"
             }}</strong>
             <span v-if="connectStart"
-              >From <b>{{ endpointName(connectStart) }}</b> — select the element
-              to connect to.</span
+              >From <b>{{ endpointName(connectStart) }}</b> — choose the target’s
+              outline for a precise point or its interior for automatic placement.</span
             >
             <span v-else
               >Select an element on the canvas, then select the element to
@@ -1461,6 +1574,8 @@ onMounted(async () => {
           @move-start="closeContext()"
           :nodes="displayNodes"
           :connecting="connectMode"
+          :connect-start="connectStart"
+          :endpoint-target="endpointPreview?.nodeId"
           :is-valid-connection="isValidConnection"
           @dragover="paletteOver"
           @drop="dropElement"
@@ -1484,6 +1599,7 @@ onMounted(async () => {
           @node-drag-start="cancelledNodeDrag = false"
           @node-drag="dragPreview"
           @node-drag-stop="drag"
+          @preview-connection="previewConnection"
           @connect="connect"
           @connect-start="startConnection"
           @connect-end="endConnection"
@@ -1519,7 +1635,7 @@ onMounted(async () => {
           v-if="guides.length"
           class="alignment-guides"
           :style="{
-            top: `${canvasPane?.querySelector('.canvas-heading')?.clientHeight ?? 48}px`,
+            top: `${canvasPane?.querySelector<HTMLElement>('.vue-flow')?.offsetTop ?? 0}px`,
           }"
         >
           <g
@@ -1631,16 +1747,6 @@ onMounted(async () => {
             Add an element
           </button>
         </div>
-        <div class="mobile-zoom-strip" aria-label="Diagram zoom">
-          <button aria-label="Zoom in" @click="zoomIn()">
-            <Plus :size="18" /></button
-          ><button aria-label="Zoom out" @click="zoomOut()">
-            <Minus :size="18" /></button
-          ><button aria-label="Fit diagram" @click="fitView({ padding: 0.3 })">
-            <Scan :size="18" />
-          </button>
-          <span class="mobile-view-name">{{ label(store.view) }}</span>
-        </div>
         <div class="canvas-caption">
           {{ store.view.nodes.length }} occurrences <span>·</span>
           {{ store.view.connections.length }} connections <span>·</span>
@@ -1667,7 +1773,7 @@ onMounted(async () => {
         @dialog="modal = $event"
       />
     </main>
-    <footer class="statusbar">
+    <footer v-if="!compact" class="statusbar">
       <span><Check :size="13" />{{ busy ? "Working…" : store.status }}</span
       ><span
         >Limosa Atlas

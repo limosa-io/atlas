@@ -1,3 +1,4 @@
+import { projectAction } from "./project-menu";
 import { expect, test } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
@@ -11,7 +12,7 @@ test("current view downloads and real PNG/SVG clipboard writes", async ({
   );
   await page.goto("/");
   for (const format of ["svg", "png"]) {
-    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await projectAction(page, "Export");
     await page.getByLabel("File format").selectOption(format);
     await page
       .getByRole("button", {
@@ -63,7 +64,7 @@ test("clipboard denial is actionable and does not leave export busy", async ({
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await projectAction(page, "Export");
   await page.getByLabel("File format").selectOption("svg");
   const copy = page.getByRole("button", { name: "Copy SVG to clipboard" });
   await copy.click();

@@ -7,6 +7,8 @@ import {
   type View,
 } from "./schemas.js";
 import { absolutePosition } from "./nesting.js";
+// Largest selected marker (12 × 2.5) plus a short visible tail.
+export const markerClearance = 32;
 export const sides = ["left", "right", "top", "bottom"] as const;
 export const vectors = {
   left: { x: -1, y: 0 },
@@ -35,11 +37,48 @@ export function automaticReconnectionRouting(c: DiagramConnection): Routing {
     message: undefined,
   };
 }
+// The crossing pass may have selected a different side or slot. Use that
+// boundary point for handles and subsequent edits while it still fits the box.
+// New automatic solves deliberately start from the scene's default allocation.
+function resolvedAttachment(
+  view: View,
+  c: DiagramConnection,
+  end: "source" | "target",
+) {
+  const r = c.routing;
+  if (
+    r?.status !== "ok" ||
+    r.style !== "orthogonal" ||
+    r[end]?.mode === "port" ||
+    !r.resolved ||
+    r.resolved.length < 2
+  )
+    return;
+  const node = view.nodes.find((n) => n.id === c[end]);
+  if (!node) return;
+  const { x, y } = absolutePosition(view, node.id);
+  const p = end === "source" ? r.resolved[0] : r.resolved.at(-1)!;
+  const q = end === "source" ? r.resolved[1] : r.resolved.at(-2)!;
+  if (p.x < x || p.x > x + node.width || p.y < y || p.y > y + node.height)
+    return;
+  const side = sides.find((side) => {
+    const v = vectors[side];
+    return v.x
+      ? p.x === (v.x < 0 ? x : x + node.width) && (q.x - p.x) * v.x > 0
+      : p.y === (v.y < 0 ? y : y + node.height) && (q.y - p.y) * v.y > 0;
+  });
+  if (side && (r[end]?.mode !== "side" || r[end].side === side))
+    return { x: p.x, y: p.y, side };
+}
 function baseAttachmentPoint(
   view: View,
   c: DiagramConnection,
   end: "source" | "target",
 ) {
+  if (c.routing?.mode === "guided" && c.routing.points.length) {
+    const saved = resolvedAttachment(view, c, end);
+    if (saved) return saved;
+  }
   const n = view.nodes.find((n) => n.id === c[end]);
   if (!n) {
     const edge = view.connections.find((e) => e.id === c[end]);
@@ -123,6 +162,7 @@ function spacedAttachmentPoint(
   view: View,
   c: DiagramConnection,
   end: "source" | "target",
+  incident: DiagramConnection[],
 ) {
   const base = baseAttachmentPoint(view, c, end);
   const node = view.nodes.find((n) => n.id === c[end]);
@@ -136,7 +176,7 @@ function spacedAttachmentPoint(
   const span = vertical ? node.height : node.width;
   const movable: { id: string; end: "source" | "target"; order: number }[] = [];
   const reserved: number[] = [];
-  for (const edge of view.connections) {
+  for (const edge of incident) {
     for (const endpoint of ["source", "target"] as const) {
       if (edge[endpoint] !== node.id) continue;
       const p = baseAttachmentPoint(view, edge, endpoint);
@@ -203,18 +243,93 @@ function spacedAttachmentPoint(
       : { x: start + positions[index] }),
   };
 }
-/** Prefer a common coordinate on facing sides when spacing and clearance allow it.
- * Each endpoint can use half the spare space beside its neighbours, so two
- * independently aligned connectors cannot consume the same spacing allowance.
- */
+/** Cache only within one immutable routing scene. Neighbour spacing must
+ * be recomputed after any change to a shape, port or incident connector. */
+export function createAttachmentResolver(view: View, boxes: Box[]) {
+  const adjacency = new Map<string, DiagramConnection[]>();
+  for (const edge of view.connections) {
+    for (const id of new Set([edge.source, edge.target])) {
+      const edges = adjacency.get(id) ?? [];
+      edges.push(edge);
+      adjacency.set(id, edges);
+    }
+  }
+  const incident = (id: string) => adjacency.get(id) ?? [];
+  const cache = {
+    source: new Map<string, ReturnType<typeof spacedAttachmentPoint>>(),
+    target: new Map<string, ReturnType<typeof spacedAttachmentPoint>>(),
+  };
+  function spaced(edge: DiagramConnection, end: "source" | "target") {
+    const saved = cache[end].get(edge.id);
+    if (saved) return saved;
+    const point = spacedAttachmentPoint(view, edge, end, incident(edge[end]));
+    cache[end].set(edge.id, point);
+    return point;
+  }
+  return (edge: DiagramConnection) =>
+    attachmentPair(view, edge, spaced, incident, boxes);
+}
 export function attachmentPoint(
   view: View,
   c: DiagramConnection,
   end: "source" | "target",
 ) {
-  const a = spacedAttachmentPoint(view, c, "source"),
-    b = spacedAttachmentPoint(view, c, "target");
-  const original = end === "source" ? a : b;
+  if (c.routing?.mode === "automatic") {
+    const saved = resolvedAttachment(view, c, end);
+    if (saved) return saved;
+  }
+  return attachmentPair(
+    view,
+    c,
+    (edge, side) => spacedAttachmentPoint(view, edge, side, view.connections),
+    () => view.connections,
+  )[end];
+}
+function attachmentObstacles(
+  view: View,
+  c: DiagramConnection,
+  intent: Routing,
+) {
+  const permitted = new Set([c.source, c.target]);
+  for (const id of [c.source, c.target]) {
+    let node = view.nodes.find((n) => n.id === id);
+    while (node?.parentId) {
+      permitted.add(node.parentId);
+      node = view.nodes.find((n) => n.id === node!.parentId);
+    }
+  }
+  const containers = new Set(view.nodes.map((n) => n.parentId));
+  return view.nodes
+    .filter((n) => n.id !== c.source && n.id !== c.target)
+    .map((n) => ({
+      ...(n.parentId ? absolutePosition(view, n.id) : { x: n.x, y: n.y }),
+      id: n.id,
+      width: n.width,
+      height:
+        containers.has(n.id) &&
+        (intent.containerPolicy !== "avoid" || permitted.has(n.id))
+          ? Math.min(40, n.height)
+          : n.height,
+    }));
+}
+
+/** Prefer a common coordinate on facing sides when spacing and clearance allow it.
+ * Each endpoint can use half the spare space beside its neighbours, so two
+ * independently aligned connectors cannot consume the same spacing allowance.
+ */
+function attachmentPair(
+  view: View,
+  c: DiagramConnection,
+  spaced: (
+    edge: DiagramConnection,
+    end: "source" | "target",
+  ) => ReturnType<typeof spacedAttachmentPoint>,
+  incident: (id: string) => DiagramConnection[],
+  boxes?: Box[],
+) {
+  const a = spaced(c, "source"),
+    b = spaced(c, "target");
+  const original = { source: a, target: b };
   const intent = routeIntent(c);
   if (
     intent.mode !== "automatic" ||
@@ -230,7 +345,17 @@ export function attachmentPoint(
     (a.side === "top" && b.side === "bottom" && a.y > b.y);
   if (!horizontal && !vertical) return original;
   const axis = horizontal ? "y" : "x";
-  if (a[axis] === b[axis]) return original;
+  if (
+    a[axis] === b[axis] &&
+    boxes &&
+    !boxes.some(
+      (box) =>
+        box.id !== c.source &&
+        box.id !== c.target &&
+        crosses(a, b, box, markerClearance),
+    )
+  )
+    return original;
   const range = (
     endpoint: "source" | "target",
     p: typeof a,
@@ -242,11 +367,11 @@ export function attachmentPoint(
     const margin = Math.min(16, span / 4);
     let low = pos[axis] + margin,
       high = pos[axis] + span - margin;
-    for (const edge of view.connections) {
+    for (const edge of incident(node.id)) {
       for (const side of ["source", "target"] as const) {
         if (edge[side] !== node.id || (edge.id === c.id && side === endpoint))
           continue;
-        const other = spacedAttachmentPoint(view, edge, side);
+        const other = spaced(edge, side);
         if (other.side !== p.side) continue;
         const distance = Math.abs(other[axis] - p[axis]);
         const gap = Math.min(24, distance);
@@ -262,35 +387,24 @@ export function attachmentPoint(
   const low = Math.max(ar[0], br[0]),
     high = Math.min(ar[1], br[1]);
   if (low > high) return original;
-  const permitted = new Set([c.source, c.target]);
-  for (const id of [c.source, c.target]) {
-    let node = view.nodes.find((n) => n.id === id);
-    while (node?.parentId) {
-      permitted.add(node.parentId);
-      node = view.nodes.find((n) => n.id === node!.parentId);
-    }
-  }
-  const containers = new Set(view.nodes.map((n) => n.parentId));
-  const obstacles = view.nodes
-    .filter((n) => n.id !== c.source && n.id !== c.target)
-    .map((n) => ({
-      ...(n.parentId ? absolutePosition(view, n.id) : { x: n.x, y: n.y }),
-      id: n.id,
-      width: n.width,
-      height:
-        containers.has(n.id) &&
-        (intent.containerPolicy !== "avoid" || permitted.has(n.id))
-          ? Math.min(40, n.height)
-          : n.height,
-    }));
+  const obstacles = (boxes ?? attachmentObstacles(view, c, intent)).filter(
+    (box) =>
+      box.id !== c.source &&
+      box.id !== c.target &&
+      (horizontal
+        ? box.x < Math.max(a.x, b.x) + markerClearance &&
+          box.x + box.width > Math.min(a.x, b.x) - markerClearance
+        : box.y < Math.max(a.y, b.y) + markerClearance &&
+          box.y + box.height > Math.min(a.y, b.y) - markerClearance),
+  );
   const ideal = Math.max(low, Math.min(high, (a[axis] + b[axis]) / 2));
   const candidates = [
     ideal,
     low,
     high,
     ...obstacles.flatMap((n) => [
-      n[axis] - 10,
-      n[axis] + (horizontal ? n.height : n.width) + 10,
+      n[axis] - markerClearance,
+      n[axis] + (horizontal ? n.height : n.width) + markerClearance,
     ]),
   ]
     .filter((value) => value >= low && value <= high)
@@ -298,8 +412,8 @@ export function attachmentPoint(
   for (const value of candidates) {
     const source = { ...a, [axis]: value },
       target = { ...b, [axis]: value };
-    if (!obstacles.some((box) => crosses(source, target, box, 9.9)))
-      return end === "source" ? source : target;
+    if (!obstacles.some((box) => crosses(source, target, box, markerClearance)))
+      return { source, target };
   }
   return original;
 }

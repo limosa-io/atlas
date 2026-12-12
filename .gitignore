@@ -31,7 +31,8 @@ backups/
 .DS_Store
 Thumbs.db
 .idea/
-.vscode/
+.vscode/*
+!.vscode/tasks.json
 
 # Python development environments
 .venv/

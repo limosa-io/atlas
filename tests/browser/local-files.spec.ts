@@ -1,3 +1,4 @@
+import { projectAction } from "./project-menu";
 import { expect, test } from "@playwright/test";
 import { sampleModel } from "../../packages/core/src/sample.js";
 
@@ -50,10 +51,10 @@ test("native import and every export format, cancellation and write failure", as
     });
   }, JSON.stringify(model));
   await page.goto("/");
-  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await projectAction(page, "Import");
   await page.getByRole("button", { name: "Open imported model" }).click();
   for (const format of ["json", "exchange", "archi", "zip", "svg", "png"]) {
-    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await projectAction(page, "Export");
     await page.getByLabel("File format").selectOption(format);
     if (format === "json")
       await page.screenshot({
@@ -69,7 +70,7 @@ test("native import and every export format, cancellation and write failure", as
   expect(writes).toHaveLength(6);
   expect(JSON.parse(writes[0].text).id).toBe(model.id);
   expect(writes.every((w: { size: number }) => w.size > 0)).toBe(true);
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await projectAction(page, "Export");
   await page.getByLabel("File format").selectOption("json");
   await page.evaluate(() => {
     (window as any).fileTest.mode = "cancel";
@@ -101,7 +102,7 @@ test("unsupported browsers use file input and real downloads", async ({
   );
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Import", exact: true }).click();
+  await projectAction(page, "Import");
   await (
     await chooser
   ).setFiles({
@@ -110,7 +111,7 @@ test("unsupported browsers use file input and real downloads", async ({
     buffer: Buffer.from(JSON.stringify(sampleModel())),
   });
   await page.getByRole("button", { name: "Open imported model" }).click();
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await projectAction(page, "Export");
   await page.getByLabel("File format").selectOption("json");
   const download = page.waitForEvent("download");
   await page

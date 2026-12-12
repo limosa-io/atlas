@@ -16,8 +16,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev:web -- --port 5183 --strictPort",
-    url: "http://localhost:5183",
+    command: "npm run dev",
+    url: "http://localhost:5183/api/health",
     reuseExistingServer: true,
   },
   reporter: "list",

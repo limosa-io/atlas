@@ -1,3 +1,4 @@
+import { projectAction } from "./project-menu";
 import { test, expect } from "@playwright/test";
 async function tools(page: any) {
   await page.locator(".editor-tools > summary").click();
@@ -24,7 +25,7 @@ test("new concept copying, whole-view duplication and full JSON export", async (
     .getByRole("button", { name: "Duplicate view", exact: true })
     .click();
   await tools(page);
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await projectAction(page, "Export");
   await page.getByLabel("File format").selectOption("json");
   const pending = page.waitForEvent("download");
   await page

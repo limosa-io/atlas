@@ -48,6 +48,7 @@ export type ProcessingResult<T extends ProcessingRequest> =
   ProcessingResults[T["type"]];
 export interface ProcessingRuntime {
   layoutEngine?: () => Parameters<typeof layoutView>[1];
+  routeLayout?: (view: View) => Promise<View>;
   route?: (model: Model) => Promise<Model>;
   importValidation?: { success?: string; failurePrefix: string };
 }
@@ -110,6 +111,7 @@ export async function processOperation(
         request.strategy,
         request.elements,
         request.automaticRouting,
+        runtime.routeLayout,
       );
     }
     case "routeCommands":

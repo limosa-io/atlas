@@ -9,10 +9,34 @@ export function crossingGaps(
   bridges = new Map<string, Point[]>(),
 ): Map<string, Point[]> {
   const result = new Map<string, Point[]>();
+  // Most connector pairs occupy disjoint areas. Reject those before the
+  // segment intersection work repeated for each routed drag frame.
+  const bounds = routes.map(({ points }) => {
+    let left = Infinity,
+      top = Infinity,
+      right = -Infinity,
+      bottom = -Infinity;
+    for (const { x, y } of points) {
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = Math.max(bottom, y);
+    }
+    return { left, right, top, bottom };
+  });
   for (let i = 0; i < routes.length; i++) {
     const gaps: Point[] = [];
     const a = routes[i].points;
     for (let j = i + 1; j < routes.length; j++) {
+      const first = bounds[i],
+        second = bounds[j];
+      if (
+        first.right < second.left ||
+        second.right < first.left ||
+        first.bottom < second.top ||
+        second.bottom < first.top
+      )
+        continue;
       const b = routes[j].points;
       for (let s = 1; s < a.length; s++) {
         const p = a[s - 1],

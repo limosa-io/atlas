@@ -16,9 +16,94 @@ Reroute selected/view preserves guided points and manual paths. Reset to automat
 
 Removing a connector from a view keeps its model relationship and other views intact. The separate model deletion action previews its cross-view impact.
 
+## Choosing a target point
+
+Drag from a boundary dot or a plus button, or use **Connect** and select a source.
+Choose where the new line meets the target in one of three ways.
+
+- Choose the interior to let the router choose the side and position.
+- Aim near the middle of an edge. A square marks the snap. The line stays on that side and can shift along it to make room for other lines.
+- Choose another spot on the outline. A round marker shows the precise point. The editor reuses a nearby connection point or saves a new one on this occurrence when you finish. Undo removes the line and any point created with it.
+
+The outline responds within 10 screen pixels, with a smaller band inside small boxes so the interior remains available. Midpoints snap within 8 screen pixels and release at 11 to prevent flicker.
+
+## Live routing
+
+When you drag an endpoint, the highlighted box and attachment dot follow the pointer.
+Near a corner, the current side stays selected until another side is clearly closer.
+The preview worker finishes one solve at a time and keeps only the newest waiting
+position. The canvas discards superseded results. On a busy diagram, the last
+finished route can remain visible briefly while the pointer moves along the box.
+Dragging a segment or bend keeps the validated path visible through release.
+
+For facing automatic attachments, the router looks for the nearest clear straight
+lane within both sides’ spacing limits, even when the center line is blocked.
+The search allows 32 units for marker clearance and respects fixed ports. A solve
+indexes incident connectors by node and reuses their attachment positions during
+validation. Changes to the view start a new solve with fresh positions.
+
+After solving an automatic orthogonal route, the router tries to remove sideways
+steps of up to 12 model units by extending one straight run to the next turn.
+It keeps the attachment points fixed and checks box clearance, nearby connector
+lanes and space for markers. Guided and manual routes retain their bends.
+Use **Reroute selected** or **Reroute view** to update previously saved paths.
+
 ## Engine and storage
 
-`libavoid-js` 0.5.0 supplies obstacle-aware orthogonal/polyline routing, checkpoints and endpoint directions. Automatic and guided connectors are solved together using libavoid’s orthogonal visibility graph, path search and segment centering/nudging. The former per-edge dogleg shortcut is removed so routes participate in shared-path spacing. All movable endpoints sharing a component side receive separate attachment positions, including incoming and outgoing connectors to different components. Positions are sorted by the opposite component’s location, with stable connection-ID tie-breaking, a preferred 24-unit gap and 16-unit corner margins. Explicit side attachments stay on their chosen side but participate in spacing. Named ports and manual routes remain fixed and reserve space. Crowded or small sides compress the gap rather than resize the component. Pure orthogonal scenes do not build the expensive polyline visibility graph. Views above 200 connections disable crossing/shared-path penalties and unifying preprocessing while retaining obstacle avoidance and nudging. ELK remains the node-layout engine; routing follows layout.
+`libavoid-js` 0.5.0 supplies obstacle-aware orthogonal/polyline routing, checkpoints and endpoint directions. Automatic and guided connectors are solved together using libavoid’s orthogonal visibility graph, path search and segment centering/nudging. The former per-edge dogleg shortcut is removed so routes participate in shared-path spacing. All movable endpoints sharing a component side receive separate attachment positions, including incoming and outgoing connectors to different components. Positions are sorted by the opposite component’s location, with stable connection-ID tie-breaking, a preferred 24-unit gap and 16-unit corner margins. Explicit side attachments stay on their chosen side but participate in spacing. Named ports and manual routes remain fixed and reserve space. Crowded or small sides compress the gap rather than resize the component. Pure orthogonal scenes do not build the expensive polyline visibility graph. In views above 200 connections the initial libavoid solve disables crossing/shared-path penalties and unifying preprocessing while retaining obstacle avoidance and nudging. ELK remains the node-layout engine; routing follows layout.
+
+After solving the view, the router looks for intersections with other visible
+connectors, including manual and guided paths. Where multiple automatic routes
+turn into the same side from the same direction, it first orders the occupied
+attachment positions by the distance of each turn from the box. It accepts
+the group together only if the changed segments stay clear and crossings decrease.
+Incoming and outgoing lines share this ordering. A crowded side can reuse
+its compressed attachment spacing. A tight crossing near an existing bend
+can remain if it stays at the same location and keeps its clearance. This
+lets the router untangle the opposite end of the line without introducing
+a new overlap. After individual reroutes the
+router checks the groups again because a line can approach from a new direction.
+For individual reroutes it tries longer routes first, testing free positions
+on all four sides and paths around nearby obstacles. It ranks solutions by
+crossing count, then by length plus a penalty of 20 units per bend.
+
+If crossings remain, a bounded rip-up and reroute pass considers two connectors
+at a time. It starts with the most crossed lines and keeps promising paths
+blocked by one movable neighbour. It places each proposed path in a temporary
+scene and searches for a compatible route for that neighbour, even if the
+neighbour currently crosses nothing. Both paths are accepted together only
+when their combined crossing count drops and visible crossings do not increase.
+If the pairwise search leaves intersections, the router considers up to 16
+automatic connectors together, starting with the crossed lines. It builds a
+grid from box boundaries, connector lanes and potential endpoint positions.
+It searches horizontally and vertically through free space, treating other
+connectors as obstacles. Different routing orders and temporarily vacating
+nearby lanes produce alternatives. Each original path remains available.
+
+A branch-and-bound search chooses one path per connector. It precomputes the
+crossings and incompatibilities of every pair of options. Crossings between
+assigned routes give a lower bound for each partial solution. The router
+discards combinations that cannot improve the current layout, increase the
+number of visible bridges, or claim the same lane. It prefers fewer total
+intersections, then fewer visible bridges, then lower length and bend cost.
+Only a complete improvement is published to the preview or saved view.
+
+Zero intersections is an absolute minimum. Exhausting the combination search
+proves a minimum only among the generated options under these constraints.
+The router limits grid size, detours and search work (8,000 combination search
+nodes per solve). When a limit is reached it keeps the best complete layout
+found so far. A positive crossing count can still have a better solution.
+
+Run `npx tsx scripts/benchmark-crossings.ts` to measure the built-in views and
+two reproducible sets of dense diagrams. The benchmark counts interior segment crossings
+separately from visible bridges, since rendering suppresses bridges near
+bends. It reports route length, bends, conflicts and elapsed Node routing time. It does not measure browser input latency.
+
+This pass preserves explicit sides, named ports, checkpoints, manual and guided
+geometry, self-loops, container endpoints and routes used as attachment points.
+It rejects alternatives that overlap adjacent lanes, touch bends or leave less
+than 32 units for an endpoint marker. The selected positions stay automatic
+and can change on the next solve. Use **Reroute view** to update saved routes.
 
 Canonical JSON stores attachment intent, ordered points, optional container-relative frames, label position, and accepted geometry. Undo includes the edited intent and accepted path together. Browser computation runs in a worker with cancellation and a ten-second limit; MCP command batches use a server worker with a thirty-second limit and revision checks. Timeouts reject the edit and retain the prior model.
 
@@ -28,7 +113,7 @@ SVG/PNG and the MCP viewer use the accepted path. Archi XML exports relative ben
 
 Unit coverage includes obstacles, pinned points, manual routes, parallel edges, self-loops, container movement/copying, port validation, view-only deletion, arrange commands and XML/SVG geometry. Browser coverage includes creation/reconnection, point editing, undo/reload, keyboard gestures and cancelled drags on desktop, with inspector editing on mobile.
 
-`scripts/benchmark-routing.ts` writes `docs/routing-benchmark.json`. The refreshed orthogonal benchmark measured 60/344/3952 ms for initial routing, with zero conflicts. These are Node measurements on clear grid scenes (50/300/1000 nodes), not browser latency guarantees or dense-diagram performance claims. The current engine rebuilds the libavoid scene for routes requiring a solve. Container bodies are treated as permeable with protected headers unless the connection requests avoidance. Crossing minimization is heuristic, excludes manual paths and separately solved connection/container-policy dependencies, and is disabled above 200 connections. Automatic label collision avoidance and dense browser benchmarks remain follow-ups. Cancellation bounds slow solves without accepting partial geometry.
+`scripts/benchmark-routing.ts` writes `docs/routing-benchmark.json`. The refreshed orthogonal benchmark measured 60/344/3952 ms for initial routing, with zero conflicts. These are Node measurements on clear grid scenes (50/300/1000 nodes), not browser latency guarantees or dense-diagram performance claims. The current engine rebuilds the libavoid scene for routes requiring a solve. Container bodies are treated as permeable with protected headers unless the connection requests avoidance. The crossing reduction pass also runs on large views with a smaller search budget. Automatic label collision avoidance and dense browser benchmarks remain follow-ups. Cancellation bounds slow solves without accepting partial geometry.
 
 ## Third-party component
 
@@ -158,7 +243,14 @@ Manual paths and existing saved routes are preserved. Use **Reroute selected** o
 ### Conflicted routes after moving elements
 
 Red connectors indicate relaxed routing constraints, not deleted relationships.
-When the preferred route fails, the router computes fresh best-effort geometry:
+For new connections, Auto Layout and reroutes, the router retries failed
+automatic orthogonal paths before showing a conflict. It checks for a clear
+straight run of at least 32 units between facing sides. If that fails, it
+searches nearby lanes and free attachment positions, keeping fixed sides
+and named ports in place. The search reserves 32 units for each end segment
+and 16 units around obstacles. It has a work limit for large views.
+
+When these checks fail, the router computes fresh best-effort geometry:
 it first drops the marker/shape clearance buffer while retaining routing points,
 then bypasses points inside shapes, and finally drops remaining checkpoints,
 relaxes endpoint directions and ignores unrelated shapes covering an endpoint.

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Pencil } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import ViewpointGuide from "./ViewpointGuide.vue";
 import {
@@ -38,6 +39,8 @@ const emit = defineEmits<{
   select: [mode: "all" | "similar" | "complete" | "neighbors"];
   locate: [id: string, kind: string];
   fit: [];
+  zoomIn: [];
+  zoomOut: [];
   error: [message: string];
   overview: [];
   layout: [direction: string, selected: boolean, strategy: LayoutStrategy];
@@ -288,8 +291,10 @@ function presentation(key: string, value: unknown) {
 }
 </script>
 <template>
-  <details ref="toolsPanel" class="editor-tools">
-    <summary>Edit view</summary>
+  <details name="canvas-tools" ref="toolsPanel" class="editor-tools">
+    <summary>
+      <Pencil class="mobile-only" :size="18" /><span>Edit view</span>
+    </summary>
     <div class="editor-tools-panel">
       <button
         class="view-tools-close"
@@ -298,6 +303,10 @@ function presentation(key: string, value: unknown) {
       >
         Close
       </button>
+      <div class="mobile-only">
+        <button @click="emit('zoomOut')">Zoom out</button>
+        <button @click="emit('zoomIn')">Zoom in</button>
+      </div>
       <h3>Find in this view</h3>
       <label
         >Search names and labels<input v-model="query" type="search"

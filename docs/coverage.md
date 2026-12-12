@@ -49,6 +49,21 @@ is placed alongside the stack. Notes, frames, junctions and unknown types fall
 in the other-objects band. Empty bands take no space. Locked siblings stay fixed;
 movable objects are placed beside fixed siblings.
 
+The browser and server workers use the connector router to compare up to five
+placements for views with at most 100 nodes and 60 connections. Flow tries
+ELK layered placement with both its default and network simplex strategies.
+Grid and layer layouts also try Cuthill–McKee ordering to bring connected
+siblings closer. Each strategy tests wider gaps for routing clearance.
+The editor prefers fewer conflicts, then fewer crossings, then shorter paths
+with a 100-unit penalty per bend. Larger views use one placement with wider
+gaps to limit processing time. Fixed attachments, retained waypoints and
+crowded regions can still cause red fallback routes.
+
+Run `npx tsx scripts/benchmark-layout.ts` with and without `--baseline` to
+compare single-pass and optimized placement on the example catalog and 12
+dense fixtures. The benchmark uses automatic orthogonal routing and rightward
+flow. It counts crossings, bends and conflicts after routing in Node.
+
 Reference target: [ArchiMate 3.2, Chapter 3, Language Structure](https://pubs.opengroup.org/architecture/archimate32-doc/chap03.html),
 Core and Full Frameworks. The official text could not be accessed on 2026-12-10.
 Exact band order, spacing and the placement of non-core objects are editor

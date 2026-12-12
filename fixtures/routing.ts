@@ -63,3 +63,25 @@ export function fixture(): Model {
   ];
   return m;
 }
+
+/** The 32-unit buffer around b puts the long vertical run four units
+ * to the left of the source port, creating two unnecessary corners. */
+export function shortJogFixture() {
+  const model = fixture();
+  const view = model.views[0];
+  view.nodes.pop();
+  view.nodes[0].y = 0;
+  Object.assign(view.nodes[1], { x: 78, y: 180 });
+  for (const n of view.nodes)
+    n.ports = [
+      { id: "bottom-" + n.id, name: "Bottom", side: "bottom", offset: 0.5 },
+    ];
+  view.connections[0].routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    points: [],
+    source: { mode: "port", portId: "bottom-a" },
+    target: { mode: "port", portId: "bottom-b" },
+  };
+  return model;
+}

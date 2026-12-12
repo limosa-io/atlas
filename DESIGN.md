@@ -151,12 +151,11 @@ The project title reduces to 15px and dialog headings to 20px on phones. Small c
 
 ## Layout
 
-The workbench fills the dynamic viewport, with a 400px minimum height. A top identity bar and command bar sit above the editor; a status bar sits below it. The center canvas flexes between a 252px navigator and 264px inspector. Pane content scrolls independently.
+The workbench fills the dynamic viewport. Desktop layouts have a 400px minimum height. A top identity bar and command bar sit above the editor; a status bar sits below it. The center canvas flexes between a 252px navigator and 264px inspector. Pane content scrolls independently.
 
 - At 1400px and wider, navigator/inspector widths become 270px/284px.
-- At 1100px and narrower, widths become 226px/238px and command spacing tightens.
-- At 900px and narrower, both panes become dismissible drawers, 290px wide with an 88vw cap. A scrim covers the editor behind them. Toolbar groups wrap; drawer controls remain available beside the canvas.
-- At 600px and narrower, the toolbar uses two columns and two rows: file actions and history above, canvas tools and cloud save below. Account text is hidden behind its accessible icon control. Dialog provider actions stack vertically. A reserved horizontal zoom strip below the canvas replaces floating zoom controls, keeping its three 44px buttons outside the diagram area. The strip has a 60px minimum height and shares the canvas fill and a dividing border.
+- At 1100px and narrower, both panes become dismissible drawers, 290px wide with an 88vw cap. The header shows the view name and save status alongside the project menu, history and Connect. Project, file and account actions live in the menu.
+- A single bar below the diagram provides model navigation, Add, Edit view, Actions, Arrange, Fit and Properties. Its labels collapse to icons below 420px. Edit view includes zoom controls. Phone dialogs stack provider actions vertically.
 
 Controls normally have a 36px minimum height, with compact row-specific exceptions. Drawer buttons and inline add controls become at least 44px high at the drawer breakpoint; inline add, account and canvas-heading controls also have a 44px minimum width. Toolbar controls become 44px high on phones. These are implementation facts, not a claim that every touch target has been audited.
 
@@ -196,7 +195,7 @@ Persistent panes use white surfaces and dividing borders. Dialogs use a dimmed o
 
 Nodes combine a concept icon, name and type label. Selection adds the shared teal outline and resize handles; connection handles appear on opposing sides. Edges use muted strokes, becoming thicker teal when selected. Relationship kinds determine dashed strokes and markers; do not interpret this rendering as verified formal notation conformance.
 
-Empty canvas and inspector states explain the next action. Error banners use alert semantics; notices use status semantics. Busy text appears in the footer. Local recovery and cloud state remain visible in the header and relevant dialogs. No standalone chip component is currently implemented.
+Empty canvas and inspector states explain the next action. Error banners use alert semantics; notices use status semantics. Busy text appears in the desktop footer or compact header. Local recovery and cloud state remain visible in the header and relevant dialogs. No standalone chip component is currently implemented.
 
 ## Do's and Don'ts
 

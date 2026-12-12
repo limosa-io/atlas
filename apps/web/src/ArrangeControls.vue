@@ -79,8 +79,12 @@ function paste() {
 }
 </script>
 <template>
-  <details class="arrange-controls">
-    <summary>Arrange</summary>
+  <details name="canvas-tools" class="arrange-controls">
+    <summary>
+      <AlignHorizontalJustifyStart class="mobile-only" :size="18" /><span
+        >Arrange</span
+      >
+    </summary>
     <div class="arrange-menu">
       <button
         v-for="[action, name, icon] in choices"

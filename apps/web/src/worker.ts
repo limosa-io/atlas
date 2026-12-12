@@ -1,3 +1,4 @@
+import wasm from "../../../node_modules/libavoid-js/dist/libavoid.wasm?url";
 import ELK from "elkjs/lib/elk-api.js";
 import ElkWorker from "elkjs/lib/elk-worker.min.js?worker";
 import {
@@ -14,6 +15,12 @@ self.onmessage = async ({
     const result = await processOperation(data, {
       layoutEngine: () =>
         (layoutEngine ??= new ELK({ workerFactory: () => new ElkWorker() })),
+      routeLayout: async (view) => {
+        const { initializeRouter, routeView } =
+          await import("../../../packages/core/src/router.js");
+        await initializeRouter(wasm);
+        return routeView(view);
+      },
       importValidation: {
         success: "Exchange XML passed the pinned XSD validation.",
         failurePrefix: "Exchange XSD validation: ",

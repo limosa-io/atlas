@@ -6,6 +6,7 @@ import {
   type Model,
   type DiagramConnection,
 } from "../packages/core/src/model.js";
+import { removeShortJogs } from "../packages/core/src/route-cleanup.js";
 import { initializeRouter, routeView } from "../packages/core/src/router.js";
 import {
   connectionPath,
@@ -23,7 +24,61 @@ import { exportFile, importFile } from "../packages/adapters/src/index.js";
 import { validateExchange } from "../packages/adapters/src/validate.js";
 import { viewSvg } from "../apps/web/src/export.js";
 beforeAll(() => initializeRouter());
-import { fixture } from "../fixtures/routing.js";
+import { sampleModel } from "../packages/core/src/sample.js";
+import { layoutView } from "../packages/core/src/layout.js";
+import { fixture, shortJogFixture } from "../fixtures/routing.js";
+
+it.each(["grid", "archimate"] as const)(
+  "routes the sample across narrow %s layout gaps",
+  async (strategy) => {
+    const model = sampleModel();
+    const view = await layoutView(
+      model.views[0],
+      {
+        layout: async () => {
+          throw Error("Unexpected ELK call");
+        },
+      },
+      "RIGHT",
+      undefined,
+      strategy,
+      model.elements,
+      true,
+    );
+    const result = routeView(view);
+    for (const c of result.connections) {
+      expect(c.routing?.status).toBe("ok");
+      expect(c.routing?.resolved).toHaveLength(2);
+    }
+  },
+);
+
+it("finds another exit around a blocked side and respects fixed ports", () => {
+  const view = fixture().views[0];
+  view.nodes[2].x = 110;
+  view.nodes[1].ports = [{ id: "in", name: "in", side: "left", offset: 0.5 }];
+  view.connections[0].routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    points: [],
+    target: { mode: "port", portId: "in" },
+  };
+  const result = routeView(view);
+  const edge = result.connections[0];
+  const path = edge.routing!.resolved!;
+  expect(edge.routing!.status).toBe("ok");
+  expect(path.at(-1)).toEqual({ x: 500, y: 140 });
+  expect(attachmentPoint(result, edge, "source")).toMatchObject(path[0]);
+  expect(
+    path.slice(1).some((p, i) => crosses(path[i], p, view.nodes[2], 15.9)),
+  ).toBe(false);
+  expect(routeView(result).connections[0].routing?.resolved).toEqual(path);
+  view.nodes[0].ports = [
+    { id: "out", name: "out", side: "right", offset: 0.5 },
+  ];
+  view.connections[0].routing!.source = { mode: "port", portId: "out" };
+  expect(routeView(view).connections[0].routing?.status).toBe("conflict");
+});
 
 it("avoids obstacles with orthogonal geometry and preserves unrelated accepted routes", () => {
   let v = routeView(fixture().views[0]),
@@ -570,4 +625,112 @@ it("routes overlapping endpoint boxes deterministically even when crossings are 
   expect(routeView(result).connections[0].routing!.resolved).toEqual(
     r.resolved,
   );
+});
+
+it("shifts aligned automatic endpoints to a clear straight lane before adding bends", () => {
+  const view = fixture().views[0];
+  const [a, b, obstacle] = view.nodes;
+  a.height = b.height = 200;
+  obstacle.y = 185;
+  obstacle.height = 40;
+  const routed = routeView(view);
+  const c = routed.connections[0];
+  expect(c.routing?.status).toBe("ok");
+  expect(c.routing?.resolved).toEqual([
+    { x: 100, y: 153 },
+    { x: 500, y: 153 },
+  ]);
+  expect(attachmentPoint(view, view.connections[0], "source").y).toBe(153);
+  expect(routeView(routed).connections[0].routing?.resolved).toEqual(
+    c.routing?.resolved,
+  );
+  a.ports = [{ id: "p", name: "Fixed", side: "right", offset: 0.5 }];
+  view.connections[0].routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    points: [],
+    source: { mode: "port", portId: "p" },
+  };
+  const fixed = routeView(view).connections[0].routing!.resolved!;
+  expect(fixed[0]).toEqual({ x: 100, y: 200 });
+  expect(fixed.length).toBeGreaterThan(2);
+});
+
+it.each([false, true])(
+  "removes a four-unit step without moving either port (rotated %s)",
+  (rotate) => {
+    const view = shortJogFixture().views[0];
+    if (rotate)
+      for (const node of view.nodes) {
+        [node.x, node.y] = [node.y, node.x];
+        [node.width, node.height] = [node.height, node.width];
+        node.ports![0].side = "right";
+      }
+    const expected = [
+      [50, 80],
+      [50, 292],
+      [128, 292],
+      [128, 260],
+    ].map(([x, y]) => (rotate ? { x: y, y: x } : { x, y }));
+    for (const reverse of [false, true]) {
+      const original = view.connections[0];
+      const intent = original.routing!;
+      if (reverse) {
+        [original.source, original.target] = [original.target, original.source];
+        [intent.source, intent.target] = [intent.target, intent.source];
+        expected.reverse();
+      }
+      const result = routeView(view);
+      const edge = result.connections[0];
+      expect(edge.routing?.resolved).toEqual(expected);
+      expect(edge.bendpoints).toEqual(expected.slice(1, -1));
+      expect(routeView(result).connections[0]).toEqual(edge);
+    }
+  },
+);
+
+it("retains a short step when constrained by a guided checkpoint", () => {
+  const view = shortJogFixture().views[0];
+  const routing = view.connections[0].routing!;
+  routing.mode = "guided";
+  routing.points = [{ id: "hold", x: 46, y: 150 }];
+  const edge = routeView(view).connections[0];
+  expect(edge.routing?.status).toBe("ok");
+  expect(edge.routing?.resolved?.some((p) => p.x === 46)).toBe(true);
+});
+
+it("keeps a short jog when straightening would crowd a box or a parallel line", () => {
+  const view = shortJogFixture().views[0];
+  const edge = view.connections[0];
+  const path = [
+    { x: 50, y: 80 },
+    { x: 50, y: 130 },
+    { x: 46, y: 130 },
+    { x: 46, y: 292 },
+    { x: 128, y: 292 },
+    { x: 128, y: 260 },
+  ];
+  edge.routing!.status = "ok";
+  edge.routing!.resolved = structuredClone(path);
+  const box = { id: "nearby", x: 58, y: 170, width: 10, height: 20 };
+  removeShortJogs(view, [...view.nodes, box], 10);
+  expect(edge.routing!.resolved).toEqual(path);
+  view.connections.push({
+    ...edge,
+    id: "parallel",
+    routing: {
+      mode: "manual",
+      style: "orthogonal",
+      points: [],
+      resolved: [
+        { x: 56, y: 180 },
+        { x: 56, y: 230 },
+      ],
+    },
+  });
+  removeShortJogs(view, view.nodes, 10);
+  expect(edge.routing!.resolved).toEqual(path);
+  view.connections.pop();
+  removeShortJogs(view, view.nodes, 10);
+  expect(edge.routing!.resolved).toHaveLength(4);
 });

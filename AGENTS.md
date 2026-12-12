@@ -16,5 +16,8 @@ Follow the ArchiMate 3.2 specifications for concepts, relationships, notation an
 - `packages/diagram`: shared diagram rendering and notation.
 - `migrations`, `fixtures`, `tests`, `docs`: database migrations, reference models, checks and documentation.
 
+## Local development
+Use the shared dev server at http://localhost:5183 for local previews and browser checks. Reuse it if `http://localhost:5183/api/health` returns `{"ok":true}` and the server belongs to this checkout. Otherwise start or restart it with `npm run dev` from the repository root, the same command as the VS Code task. Wait for the proxied health check before testing. Avoid separate frontend or API processes and alternate preview ports. Vite and tsx watch source changes automatically. Leave an existing shared server running.
+
 ## Changes
 Keep model behavior in shared packages and runtime I/O in applications. Reuse canonical commands across editors and MCP tools. Verify changes with relevant tests and `npm run typecheck`; build before browser tests. For UI changes, inspect the local preview. Report what was actually verified and update affected documentation.

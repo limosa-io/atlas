@@ -1,3 +1,4 @@
+import { projectAction } from "./project-menu";
 import { test, expect } from "@playwright/test";
 
 test("theme follows system until chosen, persists and styles editor surfaces", async ({
@@ -8,14 +9,14 @@ test("theme follows system until chosen, persists and styles editor surfaces", a
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
   await page.emulateMedia({ colorScheme: "dark" });
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  await expect(page.locator(".topbar")).toHaveCSS(
+  await expect(page.locator(".topbar:visible")).toHaveCSS(
     "background-color",
     "rgb(29, 40, 49)",
   );
   await page.screenshot({
     path: `test-results/theme-dark-${test.info().project.name}.png`,
   });
-  await page.getByRole("button", { name: "Examples", exact: true }).click();
+  await projectAction(page, "Examples");
   await expect(page.getByRole("dialog")).toHaveCSS(
     "background-color",
     "rgb(29, 40, 49)",
@@ -24,17 +25,17 @@ test("theme follows system until chosen, persists and styles editor surfaces", a
     path: `test-results/theme-dialog-${test.info().project.name}.png`,
   });
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "Switch to light mode" }).click();
+  await projectAction(page, "Switch to light mode");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
-  await expect(page.locator(".topbar")).toHaveCSS(
+  await expect(page.locator(".topbar:visible")).toHaveCSS(
     "background-color",
     "rgb(255, 255, 255)",
   );
   await page.screenshot({
     path: `test-results/theme-light-${test.info().project.name}.png`,
   });
-  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await projectAction(page, "Switch to dark mode");
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
   expect(
@@ -59,6 +60,6 @@ test("theme switch works when localStorage is blocked", async ({ page }) => {
   });
   await page.emulateMedia({ colorScheme: "light" });
   await page.goto("/");
-  await page.getByRole("button", { name: "Switch to dark mode" }).click();
+  await projectAction(page, "Switch to dark mode");
   await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
 });

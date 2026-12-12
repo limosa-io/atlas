@@ -1,3 +1,4 @@
+import { shortJogFixture } from "../../fixtures/routing.js";
 import { loadModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fanFixture } from "../../fixtures/fan-routing.js";
@@ -37,4 +38,24 @@ test("straightens slightly offset components without a dogleg", async ({
     path: `test-results/straight-connector-${info.project.name}.png`,
     fullPage: true,
   });
+});
+
+test("automatic routing removes a small step alongside the target box", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, shortJogFixture());
+  await expect(page.locator(".archi-node")).toHaveCount(2);
+  await page.locator(".vue-flow__edge").dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  await expect(page.locator(".vue-flow__edge-path")).toHaveAttribute(
+    "d",
+    "M50,80 L50,292 L128,292 L128,260",
+  );
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  await page.screenshot({ path: info.outputPath("short-jog.png") });
 });

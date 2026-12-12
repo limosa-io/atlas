@@ -39,6 +39,10 @@ npm run dev
 
 Open **http://localhost:5183**. The API listens on port **3001**; the development server proxies API requests to it. A sample customer-service architecture opens on first use.
 
+In VS Code, choose **Tasks → Run Task → Atlas: Start or restart dev server**. The task runs `npm run dev`. Running either again replaces both processes started by that command in this checkout. Stop them with Ctrl+C in the active terminal. If you have an older or standalone server on either port, stop it first.
+
+Vite updates the browser when you save frontend files. `tsx watch` restarts the API when its source or imported modules change. Check [API health through Vite](http://localhost:5183/api/health) to verify both are ready.
+
 The example environment supports local development. Google, Microsoft and SMTP credentials are optional; configure them only when you need sign-in and cloud features. Replace the development session secret before deployment.
 
 ## Working with models

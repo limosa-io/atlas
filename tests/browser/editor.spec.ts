@@ -1,3 +1,4 @@
+import { openProjectMenu, projectAction } from "./project-menu";
 import { test, expect } from "@playwright/test";
 import path from "node:path";
 // These scenarios verify the download fallback; native pickers have dedicated coverage.
@@ -22,16 +23,18 @@ test("auto layout moves nodes and supports undo and repeated layouts", async ({
     );
   const before = await positions();
   const layout = page.getByRole("button", { name: "Auto layout", exact: true });
+  await openProjectMenu(page);
   await layout.click();
   await expect.poll(positions).not.toEqual(before);
-  await expect(layout).toBeEnabled();
+  await expect(page.locator(".auto-layout-apply")).toBeEnabled();
   await expect(page.getByRole("alert")).toHaveCount(0);
   const arranged = await positions();
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(positions).toEqual(before);
+  await openProjectMenu(page);
   await layout.click();
   await expect.poll(positions).toEqual(arranged);
-  await expect(layout).toBeEnabled();
+  await expect(page.locator(".auto-layout-apply")).toBeEnabled();
   await expect(page.getByRole("alert")).toHaveCount(0);
 });
 
@@ -79,12 +82,12 @@ test("local editing, recovery, analysis and export work on desktop and phone", a
   await page.waitForTimeout(500);
   await page.reload();
   await expect(page.locator(".archi-node")).toHaveCount(10);
-  await page.getByRole("button", { name: "Analyze", exact: true }).click();
+  await projectAction(page, "Analyze");
   await expect(
     page.getByRole("heading", { name: "Model analysis" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await projectAction(page, "Export");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download export" }).click();
   expect((await download).suggestedFilename()).toMatch(/\.xml$/);
@@ -109,7 +112,7 @@ test("imports a local fixture without a cloud upload", async ({ page }) => {
   ).toBeVisible();
   await page.getByRole("button", { name: "Open imported model" }).click();
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await projectAction(page, "Export");
   await expect(
     page.getByRole("button", { name: "Download export" }),
   ).toBeDisabled();
@@ -240,7 +243,7 @@ test("denied browser storage leaves editing and file export available", async ({
     "Local recovery is unavailable",
   );
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await page.getByRole("button", { name: "Export", exact: true }).click();
+  await projectAction(page, "Export");
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download export" }).click();
   await download;
@@ -260,7 +263,7 @@ test("unconfigured sign-in reports an error without leaving the local model", as
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Sign in", exact:true }).click();
+  await projectAction(page, "Sign in");
   await page.getByRole("link", { name: "Continue with Google" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
     "not configured",
@@ -604,9 +607,7 @@ test("groups selected objects semantically, copies the subtree and dissolves the
   await node("Customer portal").click();
   if (info.project.name !== "mobile")
     await node("Service desk").click({ modifiers: ["Shift"] });
-  await page
-    .getByRole("button", { name: "Group selection", exact: true })
-    .click();
+  await projectAction(page, "Group selection");
   const dialog = page.getByRole("dialog");
   if (info.project.name === "mobile") {
     await dialog.getByText(/Choose objects/).click();
@@ -698,9 +699,7 @@ test("dragging into a container offers nesting, and moving the container carries
   const node = (name: string) =>
     page.locator(".vue-flow__node").filter({ hasText: name });
   await node("Customer portal").click();
-  await page
-    .getByRole("button", { name: "Group selection", exact: true })
-    .click();
+  await projectAction(page, "Group selection");
   await page
     .getByRole("textbox", { name: "Group name", exact: true })
     .fill("Frame");
@@ -753,6 +752,7 @@ test("layout strategies can be selected and undone", async ({ page }, info) => {
   const before = await positions();
   const strategy = page.getByLabel("Auto layout strategy", { exact: true });
   for (const choice of ["archimate", "grid", "flow"]) {
+    await openProjectMenu(page);
     await page
       .getByRole("button", { name: "Auto layout options", exact: true })
       .click();
@@ -777,7 +777,7 @@ test("layout strategies can be selected and undone", async ({ page }, info) => {
       .click();
     await expect.poll(positions).not.toEqual(before);
     await expect(
-      page.getByRole("button", { name: "Auto layout", exact: true }),
+      page.locator(".auto-layout-apply"),
     ).toBeEnabled();
     await expect(page.getByRole("alert")).toHaveCount(0);
     if (choice === "archimate")
@@ -788,7 +788,7 @@ test("layout strategies can be selected and undone", async ({ page }, info) => {
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await expect.poll(positions).toEqual(before);
   }
-  await page.getByText("Edit view", { exact: true }).click();
+  await page.locator(".editor-tools > summary").click();
   await page.getByText("Layout and viewpoint", { exact: true }).click();
   await page
     .getByLabel("Layout strategy", { exact: true })

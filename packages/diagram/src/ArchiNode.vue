@@ -151,6 +151,60 @@ function keyPort(e: KeyboardEvent, port: any) {
 }
 
 const { connectionStartHandle, viewport } = useVueFlow();
+// Track only the active node. A transparent overlay would intercept canvas
+// clicks and prevent the pointer from reaching nearby elements.
+const nearQuickConnect = ref(false);
+let hoverTracking: AbortController | undefined;
+function stopHoverTracking() {
+  hoverTracking?.abort();
+  hoverTracking = undefined;
+  nearQuickConnect.value = false;
+}
+function trackQuickConnect(event: PointerEvent) {
+  if (event.pointerType === "touch" || event.buttons || !event.relatedTarget)
+    return;
+  const node = event.currentTarget as HTMLElement;
+  const buttons = node.querySelectorAll(".quick-connect-arrow");
+  if (!buttons.length || connectionStartHandle.value) return;
+
+  // Measure in screen pixels so the area follows zoom and button sizing.
+  const bounds = Array.from(buttons, (button) =>
+    button.getBoundingClientRect(),
+  );
+  const left = Math.min(...bounds.map((b) => b.left)) - 6;
+  const top = Math.min(...bounds.map((b) => b.top)) - 6;
+  const right = Math.max(...bounds.map((b) => b.right)) + 6;
+  const bottom = Math.max(...bounds.map((b) => b.bottom)) + 6;
+  function inside(x: number, y: number, target: EventTarget | null) {
+    return (
+      x >= left &&
+      x <= right &&
+      y >= top &&
+      y <= bottom &&
+      target instanceof Element &&
+      !target.closest(".vue-flow__node")
+    );
+  }
+  if (!inside(event.clientX, event.clientY, event.relatedTarget)) return;
+
+  nearQuickConnect.value = true;
+  hoverTracking = new AbortController();
+  const options = { capture: true, signal: hoverTracking.signal };
+  window.addEventListener(
+    "pointermove",
+    (e) => {
+      if (!inside(e.clientX, e.clientY, e.target)) stopHoverTracking();
+    },
+    options,
+  );
+  window.addEventListener("pointerdown", stopHoverTracking, options);
+  window.addEventListener("blur", stopHoverTracking, options);
+  document.addEventListener("pointerleave", stopHoverTracking, {
+    signal: hoverTracking.signal,
+  });
+}
+onBeforeUnmount(stopHoverTracking);
+
 const background = computed(() => {
   const fill = props.data.style?.fillColor;
   if (typeof fill === "string" && /^#[a-fA-F0-9]{6}$/.test(fill)) return fill;
@@ -182,6 +236,8 @@ const behavior = computed(() =>
   />
   <div
     class="archi-node"
+    @pointerleave="trackQuickConnect"
+    @pointerenter="stopHoverTracking"
     :class="{
       behavior,
       note: data.kind === 'note',
@@ -189,6 +245,7 @@ const behavior = computed(() =>
       container: data.container || data.concept === 'Grouping',
       grouping: data.concept === 'Grouping',
       selected,
+      'near-quick-connect': nearQuickConnect,
       'quick-connect-enabled': data.canQuickConnect,
       connecting: connectionStartHandle?.type === 'source',
       'editing-ports': data.editPorts,

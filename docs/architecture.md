@@ -97,8 +97,10 @@ not retained, and local recovery continues to use IndexedDB.
 Connector routing solves automatic and guided paths together in the shared core
 router, using orthogonal-only visibility graphs unless polyline paths are present.
 Example opening awaits worker routing before replacing the workspace. Large
-views (over 200 connections) omit expensive crossing penalties and unifying
-preprocessing; see `connector-routing.md` for limits and measured timings.
+views (over 200 connections) omit libavoid’s crossing penalties and unifying
+preprocessing. A bounded pass over the solved view tests alternative automatic
+attachments and orthogonal paths to reduce crossings before returning geometry
+to the preview or saved view. See `connector-routing.md` for limits and timings.
 
 Boundary attachment allocation is shared core geometry. All movable endpoints on
 each component side are ordered by the opposite component and spaced together,

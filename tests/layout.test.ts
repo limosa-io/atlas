@@ -1,3 +1,5 @@
+import { denseFixture } from "../fixtures/crossings.js";
+import { initializeRouter, routeView } from "../packages/core/src/router.js";
 import { expect, it } from "vitest";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { layoutView } from "../packages/core/src/layout.js";
@@ -141,3 +143,29 @@ it("optionally resets all connection routing without mutating the source", async
   });
   expect(view).toEqual(before);
 });
+
+it.each([12, 14, 18])(
+  "avoids fallback routes on dense layer layout %i",
+  async (seed) => {
+    await initializeRouter();
+    const model = denseFixture(seed);
+    const request = {
+      type: "layout",
+      strategy: "archimate",
+      view: model.views[0],
+      elements: model.elements,
+      automaticRouting: true,
+    } as const;
+    const before = structuredClone(request.view);
+    const view = await processOperation(request, {
+      layoutEngine: () => engine,
+      routeLayout: async (v) => routeView(v),
+    });
+    expect(
+      routeView(view).connections.every((c) => c.routing?.status === "ok"),
+    ).toBe(true);
+    expect(view.nodes.map((n) => n.id)).toEqual(before.nodes.map((n) => n.id));
+    expect(new Set(view.nodes.map((n) => n.y)).size).toBe(1);
+    expect(request.view).toEqual(before);
+  },
+);

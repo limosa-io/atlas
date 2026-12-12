@@ -6,6 +6,12 @@ local recovery, cloud revision checks and model/view identity are retained.
 
 ## Editing
 
+At widths up to 1100 CSS pixels, the header shows the view name, save status,
+Undo, Redo and Connect. The bottom bar opens the model, element palette,
+view tools, canvas actions, arrangement tools and properties. Fit resets the
+viewport. Zoom buttons are in Edit view. The project menu holds file actions,
+examples, layout, analysis, grouping, account and theme settings.
+
 **Edit view** contains current-view search (including relationship labels and annotations),
 selection expansion, independent copying, whole-view duplication, geometry locks,
 appearance controls, related-object insertion, layout preview, viewpoint guidance,
@@ -152,7 +158,10 @@ and deleting points participate in undo/redo.
 ## Guided modeling and exploration (2026-12-10)
 
 - **Directional quick-add** shows four plus buttons when a model element is hovered or
-  selected. Click a plus button to open the visual element and relationship picker.
+  selected. After hovering, the buttons stay visible inside the rectangle
+  enclosing the element and its buttons until the pointer reaches another node
+  or leaves the area. The gaps remain available for canvas interaction.
+  Click a plus button to open the visual element and relationship picker.
   The chosen side is shown in the heading; new or reused elements are placed on
   that side, center-aligned, moving farther outward when space is occupied.
   Connectors attach to the facing sides. Reversing the relationship preserves
@@ -162,6 +171,19 @@ and deleting points participate in undo/redo.
 - **Connect to existing** appears above a selected element and starts target
   selection directly. Add buttons disappear while choosing a target. Boundary
   dots remain a separate drag-to-connect control with explanatory tooltips.
+  When choosing a target or dragging from a dot or plus button, an outline
+  and checkmark identify the compatible element under the pointer.
+  Choose the target outline for a precise point, snap to a side midpoint
+  to allow spacing along that side, or choose the interior for automatic placement.
+  The editor shows completed routes only. While sliding along a box, the
+  previous solution stays visible until the next is ready. Nearby lines
+  slide when corresponding segments are parallel. A change in bend pattern
+  takes effect immediately. Leaving the box restores the saved geometry.
+  Reduced motion skips the transition. Hovering leaves the model and undo
+  history unchanged.
+  Moving either end of an existing connector previews the same routing changes.
+  The checkmark appears only when the existing relationship type is permitted.
+  Releasing on a different box switches the connector to automatic routing.
 - **Create connected element…** is available from the node context menu,
   selected-element properties and the Connect tool's source step. Dragging a
   connection handle to empty canvas opens the same form. Choose a new concept or

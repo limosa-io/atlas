@@ -7,6 +7,7 @@ import { parentPort, workerData } from "node:worker_threads";
 import {
   initializeRouter,
   routeModel,
+  routeView,
 } from "../../../packages/core/src/router.js";
 import {
   processOperation,
@@ -15,6 +16,10 @@ import {
 try {
   const result = await processOperation(workerData as ProcessingRequest, {
     layoutEngine: () => new Elk(),
+    routeLayout: async (view) => {
+      await initializeRouter();
+      return routeView(view);
+    },
     route: async (model) => {
       await initializeRouter();
       return routeModel(model);

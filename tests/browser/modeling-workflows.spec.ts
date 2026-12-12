@@ -1,3 +1,4 @@
+import { projectAction } from "./project-menu";
 import { loadModel, savedModel } from "./recovery";
 import { sampleModel } from "../../packages/core/src/sample.js";
 import { test, expect, type Page } from "@playwright/test";
@@ -85,7 +86,7 @@ test("exploration filters and saves a separate view without changing the model",
   page,
 }, info) => {
   await start(page);
-  await page.getByRole("button", { name: "Analyze", exact: true }).click();
+  await projectAction(page, "Analyze");
   const explorer = page.getByRole("region", { name: "Dependency explorer" });
   await expect(
     explorer.getByRole("combobox", { name: "Starting element", exact: true }),
@@ -194,7 +195,7 @@ test("validation assistance locates a relationship and repairs it without deleti
   fixture.relationships[0].type = "UnknownRelationship";
   await loadModel(page, fixture);
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await page.getByRole("button", { name: "Analyze", exact: true }).click();
+  await projectAction(page, "Analyze");
   const assistance = page.getByRole("region", { name: "Modeling assistance" });
   const issue = assistance.getByRole("combobox", {
     name: "Issue to review",
@@ -217,7 +218,7 @@ test("validation assistance locates a relationship and repairs it without deleti
     .getByRole("button", { name: "Locate in Service landscape" })
     .click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "Analyze", exact: true }).click();
+  await projectAction(page, "Analyze");
   await issue.selectOption(value!);
   await assistance
     .getByRole("combobox", { name: "Repair option", exact: true })

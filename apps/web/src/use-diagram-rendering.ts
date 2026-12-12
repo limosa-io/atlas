@@ -26,6 +26,10 @@ export function useDiagramRendering(
     portEditing: Ref<boolean>;
     snapToGrid: Ref<boolean>;
     pendingConnection: ReturnType<typeof useConnections>["pendingConnection"];
+    previewEndpoint: ReturnType<typeof useConnections>["previewEndpoint"];
+    endpointPreview: ReturnType<typeof useConnections>["endpointPreview"];
+    previewView: Ref<View | undefined>;
+    pendingPath: Ref<{ id: string; points: Point[] } | undefined>;
     previewType: Ref<string | undefined>;
     connectMode: Ref<boolean>;
     connectStart: Ref<string | undefined>;
@@ -39,6 +43,10 @@ export function useDiagramRendering(
     portEditing,
     snapToGrid,
     pendingConnection,
+    previewEndpoint,
+    endpointPreview,
+    previewView,
+    pendingPath,
     previewType,
     connectMode,
     connectStart,
@@ -127,17 +135,40 @@ export function useDiagramRendering(
     ...nodes.value,
     ...projection.value.anchors,
   ]);
+  const edgeProjection = computed(() =>
+    previewView.value
+      ? projectDiagram(
+          renderModel.value,
+          previewView.value,
+          showNestingLines.value,
+        )
+      : projection.value,
+  );
+  const movingId = computed(() => endpointPreview.value?.id);
   const edges = computed<Edge[]>(() => {
-    const saved = projection.value.edges.map((base) => {
-      const c = projection.value.connections.get(base.id)!;
-      const r = projection.value.relationships.get(c.relationshipId ?? "");
+    const saved = edgeProjection.value.edges.map((base) => {
+      const c = edgeProjection.value.connections.get(base.id)!;
+      const r = edgeProjection.value.relationships.get(c.relationshipId ?? "");
+      const proposed =
+        !!previewView.value && !projection.value.connections.has(c.id);
+      const movingEndpoint = movingId.value === c.id;
+      // The preview port exists only in the draft. Keep Vue Flow anchored to
+      // the saved handles so the active drag control stays mounted.
+      const savedEdge = movingEndpoint
+        ? projection.value.edges.find((e) => e.id === c.id)
+        : undefined;
       return {
-        ...base,
+        ...(savedEdge ?? base),
+        // A newly placed port is only in the worker draft. Anchor Vue Flow
+        // to an existing handle until the actual port is committed.
+        ...(proposed
+          ? { sourceHandle: "source:right", targetHandle: "target:left" }
+          : {}),
         // Vue Flow merges updates by ID, so explicitly clear preview overrides.
-        class: "",
-        selectable: true,
-        focusable: true,
-        selected: store.selectedEdges.includes(c.id),
+        class: proposed ? "connection-route-preview" : "",
+        selectable: !proposed,
+        focusable: !proposed,
+        selected: proposed || store.selectedEdges.includes(c.id),
         // Visible handles follow accepted geometry; native updaters sit at side centres.
         updatable: false,
         zIndex: 10,
@@ -147,12 +178,24 @@ export function useDiagramRendering(
             ...routeIntent(c),
             resolved: base.data.displayPoints,
           },
-          canEdit: true,
+          canEdit: !proposed,
+          pendingPath:
+            pendingPath.value?.id === c.id
+              ? pendingPath.value.points
+              : undefined,
+          previewEndpoint: (move?: Parameters<typeof previewEndpoint>[1]) =>
+            previewEndpoint(c.id, move),
+          endpointOrigin: savedEdge?.data.displayPoints,
+          previewRouting: !!previewView.value && !proposed && !movingEndpoint,
           gridSize: snapToGrid.value ? (renderView.value.gridSize ?? 10) : 0,
           routeIssue: (path: Point[]) =>
             routeEditIssue(renderView.value, c, path),
           pins: absolutePins(renderView.value, routeIntent(c)),
-          concept: c.kind === "annotation" ? "Annotation" : r?.type,
+          concept: proposed
+            ? "Association"
+            : c.kind === "annotation"
+              ? "Annotation"
+              : r?.type,
           label: r
             ? [label(r), r.type === "Influence" ? r.influenceStrength : ""]
                 .filter(Boolean)

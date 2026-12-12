@@ -3,20 +3,20 @@ import type { View, Model, Point, DiagramConnection } from "./schemas.js";
 import { absolutePosition, isNestedConnection } from "./nesting.js";
 import {
   routeIntent,
-  attachmentPoint,
+  createAttachmentResolver,
+  markerClearance,
   absolutePins,
   inside,
   crosses,
   type Box,
   pathLabel,
 } from "./routing-geometry.js";
+import { reduceCrossings, retryAutomaticRoute } from "./crossing-reduction.js";
+import { laneSpacing, removeShortJogs } from "./route-cleanup.js";
 import { relaxedRoute } from "./routing-fallback.js";
 let ready: Promise<void> | undefined;
 export const initializeRouter = (wasm?: string) =>
   (ready ??= AvoidLib.load(wasm));
-// The largest marker is the 12-unit source diamond, scaled by the selected
-// 2.5-unit stroke. Reserve 30 units plus a visible 2-unit tail before a bend.
-const markerClearance = 32;
 const clearance = 10;
 function routePlainView(
   input: View,
@@ -42,7 +42,10 @@ function routePlainView(
     A.RoutingParameter.crossingPenalty,
     view.connections.length > 200 ? 0 : 100,
   );
-  router.setRoutingParameter(A.RoutingParameter.idealNudgingDistance, 8);
+  router.setRoutingParameter(
+    A.RoutingParameter.idealNudgingDistance,
+    laneSpacing,
+  );
   router.setRoutingParameter(
     A.RoutingParameter.fixedSharedPathPenalty,
     view.connections.length > 200 ? 0 : 100,
@@ -130,11 +133,13 @@ function routePlainView(
           ),
         ),
       );
-  const fallback = (c: DiagramConnection) => {
+  const resolveAttachments = createAttachmentResolver(attachmentView, boxes);
+  type Ends = ReturnType<typeof resolveAttachments>;
+  const fallback = (c: DiagramConnection, ends: Ends) => {
     const r = c.routing!;
     const result = relaxedRoute(
-      attachmentPoint(attachmentView, c, "source"),
-      attachmentPoint(attachmentView, c, "target"),
+      ends.source,
+      ends.target,
       absolutePins(view, r),
       boxes,
       c.source,
@@ -150,6 +155,7 @@ function routePlainView(
   const jobs: {
     c: DiagramConnection;
     conn: ConnRef;
+    ends: Ends;
     signature: string;
     pins: Point[];
   }[] = [];
@@ -165,21 +171,22 @@ function routePlainView(
         continue;
       const r = structuredClone(routeIntent(c));
       c.routing = r;
-      const source = attachmentPoint(attachmentView, c, "source"),
-        target = attachmentPoint(attachmentView, c, "target"),
+      const ends = resolveAttachments(c),
+        { source, target } = ends,
         pins = absolutePins(view, r);
-      const obstacles = boxes.filter(
-        (b) => b.id !== c.source && b.id !== c.target,
-      );
+
       const signature = JSON.stringify([source, target, r.mode, r.style, pins]);
       const conflict = pins.some((p) =>
         boxes.some((b) => inside(p, b, clearance)),
       );
       if (conflict) {
-        fallback(c);
+        fallback(c, ends);
         continue;
       }
       if (r.mode === "manual") {
+        const obstacles = boxes.filter(
+          (b) => b.id !== c.source && b.id !== c.target,
+        );
         r.resolved = [source, ...pins, target];
         r.signature = signature;
         r.status = r.resolved
@@ -192,7 +199,7 @@ function routePlainView(
             ? "The manual route crosses a shape. Move its routing points or use Guided mode."
             : undefined;
         c.bendpoints = pins;
-        if (r.status === "conflict") fallback(c);
+        if (r.status === "conflict") fallback(c, ends);
         continue;
       }
       // Route the whole automatic/guided scene together so crossing costs and
@@ -240,10 +247,48 @@ function routePlainView(
           : A.ConnType.ConnType_Orthogonal,
       );
       conn.setRoutingCheckpoints(pins);
-      jobs.push({ c, conn, signature, pins });
+      jobs.push({ c, conn, signature, pins, ends });
     }
     if (jobs.length) router.processTransaction();
-    for (const { c, conn, signature, pins } of jobs) {
+    const occupied = new Map<string, Point[]>();
+    const reserve = (id: string, point: Point) => {
+      const slots = occupied.get(id) ?? [];
+      slots.push(point);
+      occupied.set(id, slots);
+    };
+    const budget = { cells: 500000 };
+    const retry = (edge: DiagramConnection, ends: Ends) => {
+      const r = edge.routing!;
+      if (
+        r.mode !== "automatic" ||
+        r.style !== "orthogonal" ||
+        r.points.length ||
+        edge.source === edge.target
+      )
+        return;
+      // A permeable container's header isn't its attachment boundary.
+      if (
+        boxes.some(
+          (box) =>
+            (box.id === edge.source || box.id === edge.target) &&
+            box.height !== view.nodes.find((n) => n.id === box.id)!.height,
+        )
+      )
+        return;
+      if (!occupied.size) {
+        for (const other of attachmentConnections) {
+          const pair = resolveAttachments(other);
+          reserve(other.source, pair.source);
+          reserve(other.target, pair.target);
+        }
+      }
+      const path = retryAutomaticRoute(edge, ends, boxes, occupied, budget);
+      if (!path) return;
+      reserve(edge.source, path[0]);
+      reserve(edge.target, path.at(-1)!);
+      return path.map(({ x, y }) => ({ x, y }));
+    };
+    for (const { c, conn, signature, pins, ends } of jobs) {
       const r = c.routing!,
         points = conn.displayRoute().map((p) => ({
           x: Math.round(p.x * 1000) / 1000,
@@ -260,8 +305,7 @@ function routePlainView(
             ) < 0.1
           );
         });
-      const a = attachmentPoint(attachmentView, c, "source"),
-        b = attachmentPoint(attachmentView, c, "target");
+      const { source: a, target: b } = ends;
       const valid =
         conn.hasValidRoute() &&
         points.length >= 2 &&
@@ -269,16 +313,18 @@ function routePlainView(
         Math.hypot(points.at(-1)!.x - b.x, points.at(-1)!.y - b.y) < 0.1 &&
         pins.every(onPath) &&
         clear(points, c);
-      r.status = valid ? "ok" : "conflict";
-      r.message = valid
-        ? undefined
-        : "No route satisfies these points and obstacle clearance. Adjust the points or attachment.";
-      if (valid) {
-        r.resolved = points;
-        r.signature = signature;
-        c.bendpoints = points.slice(1, -1);
-      } else fallback(c);
+      const path = valid ? points : retry(c, ends);
+      if (path) {
+        r.status = "ok";
+        r.message = undefined;
+        r.resolved = path;
+        r.signature = valid
+          ? signature
+          : JSON.stringify([path[0], path.at(-1), r.mode, r.style, pins]);
+        c.bendpoints = path.slice(1, -1);
+      } else fallback(c, ends);
     }
+    removeShortJogs(view, boxes, clearance);
     return view;
   } finally {
     router.delete();
@@ -303,8 +349,13 @@ export function routeView(input: View, forceIds?: string[]): View {
     new Set(),
     input.connections,
   );
+  if (independent.length === input.connections.length) {
+    reduceCrossings(result);
+    return result;
+  }
+  const solved = new Set(independent);
   const pending = input.connections
-    .filter((c) => !independent.includes(c))
+    .filter((c) => !solved.has(c))
     .map((c) => structuredClone(c));
   while (pending.length) {
     const i = pending.findIndex((c) =>
@@ -354,10 +405,8 @@ export function routeView(input: View, forceIds?: string[]): View {
     );
     result.connections.push(routed.connections[0]);
   }
-  result.connections.sort(
-    (a, b) =>
-      input.connections.findIndex((c) => c.id === a.id) -
-      input.connections.findIndex((c) => c.id === b.id),
-  );
+  const order = new Map(input.connections.map((c, i) => [c.id, i]));
+  result.connections.sort((a, b) => order.get(a.id)! - order.get(b.id)!);
+  reduceCrossings(result);
   return result;
 }
