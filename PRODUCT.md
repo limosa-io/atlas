@@ -1,6 +1,6 @@
 # Limosa Atlas
 
-Enterprise architects import, edit and analyze local models, then export them to their modeling tools. Local work needs no account. Cloud upload is explicit and enables remote MCP access.
+Enterprise architects import, edit and analyze local models, then export them to their modeling tools. Local work needs no account. Signing in enables automatic cloud storage for new designs, example copies and imports. Existing local projects require explicit upload. Remote MCP access requires separate authorization.
 
 The approved plan defines the product: Vue 3, browser-based editing, canonical shared commands, multiple views, local recovery, exchange and Archi adapters, SQLite cloud storage, optional login and scoped MCP access. Collaboration, billing and built-in chat are excluded.
 

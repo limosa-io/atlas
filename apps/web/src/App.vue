@@ -1036,13 +1036,28 @@ useEditorKeyboard(store, {
     placement.value = undefined;
   },
 });
+const projectName = ref("");
+const library = computed(() => modal.value === "cloud" && !!store.session.email);
+const fromLibrary = ref(false);
+async function createProject() {
+  if (busy.value) return;
+  busy.value = true;
+  await safely(async () => {
+    await store.startProject(emptyModel(projectName.value.trim() || undefined));
+    projectName.value = "";
+    modal.value = "";
+  });
+  busy.value = false;
+}
 function closeDialog() {
   if (["oauth-login", "consent"].includes(modal.value))
     void workspace.cancelAuthorization();
-  else modal.value = "";
+  else modal.value = fromLibrary.value ? "cloud" : "";
 }
 let previousFocus: HTMLElement | null = null;
 watch(modal, async (value, old) => {
+  if (old === "cloud" && value && store.session.email) fromLibrary.value = true;
+  if (!value || value === "cloud") fromLibrary.value = false;
   if (old === "nest" && value !== "nest") {
     pendingNest.value = undefined;
     geometryEpoch.value++;
@@ -1066,7 +1081,7 @@ onMounted(async () => {
   if (authorizeQuery) await workspace.loadConsent(authorizeQuery);
   else {
     const authError = new URLSearchParams(location.search).get("authError");
-    if (authError || new URLSearchParams(location.search).has("cloud")) {
+    if (authError || new URLSearchParams(location.search).has("cloud") || (store.session.email && !modal.value && !store.dirty && !store.error)) {
       history.replaceState(history.state, "", location.pathname);
       await workspace.cloudDialog();
       if (authError) store.error = authError;
@@ -1167,8 +1182,8 @@ onMounted(async () => {
         /><button @click="modal = 'examples'">Examples</button>
         <button
           class="icon-button"
-          title="New local model"
-          aria-label="New local model"
+          :title="store.session.email ? 'New cloud model' : 'New local model'"
+          :aria-label="store.session.email ? 'New cloud model' : 'New local model'"
           @click="modal = 'new'"
         >
           <FilePlus :size="17" />
@@ -1659,7 +1674,7 @@ onMounted(async () => {
         <span class="desktop-only">· Local-first model workbench</span></span
       >
     </footer>
-    <div v-if="modal" class="modal-overlay" @click.self="closeDialog">
+    <div v-if="modal" class="modal-overlay" :class="{ fullscreen: library }" @click.self="closeDialog">
       <section
         class="dialog"
         :class="{
@@ -1672,13 +1687,13 @@ onMounted(async () => {
         tabindex="-1"
       >
         <button
-          class="dialog-close icon-button"
+          v-if="!library" class="dialog-close icon-button"
           aria-label="Close dialog"
           @click="closeDialog"
         >
           <X :size="20" />
         </button>
-        <p v-if="store.error" role="alert" class="danger">{{ store.error }}</p>
+        <p v-if="store.error && !library" role="alert" class="danger">{{ store.error }}</p>
         <template v-if="modal === 'layout-preview' && layoutPreview"
           ><h2>Preview layout</h2>
           <p>
@@ -1850,15 +1865,13 @@ onMounted(async () => {
         >
         <ExampleGallery v-if="modal === 'examples'" @close="modal = ''" />
         <template v-if="modal === 'new'"
-          ><h2>Create a local model</h2>
+          ><h2>{{store.session.email ? "New cloud design" : "Create a local model"}}</h2>
+          <label>Design name<input v-model="projectName" maxlength="1000" placeholder="Untitled model" @keyup.enter="createProject"/></label>
           <button @click="modal = 'examples'">Browse examples</button>
-          <p>Your current project remains in local recovery storage.</p>
+          <p>{{ store.session.email ? "Changes save automatically to your account." : "Your current project remains in local recovery storage." }}</p>
           <button
             class="primary"
-            @click="
-              store.replace(emptyModel());
-              modal = '';
-            "
+            :disabled="busy" @click="createProject"
           >
             Create model
           </button></template
@@ -1935,6 +1948,8 @@ onMounted(async () => {
           </button></template
         >
         <WorkspaceDialogs
+          @import="files.chooseFile(() => fileInput?.click())"
+          @export="files.exportProject"
           v-model:modal="modal"
           v-model:notice="notice"
           :workspace="workspace"

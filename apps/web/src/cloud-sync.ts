@@ -42,7 +42,8 @@ export function cloudSync(
       if (
         epoch === workspaceEpoch() &&
         error instanceof ApiError &&
-        error.status === 409
+        error.status === 409 &&
+        path === `/api/projects/${cloud.value?.id}`
       ) {
         conflict.value = true;
         void persist();
@@ -50,11 +51,26 @@ export function cloudSync(
       throw error;
     }
   }
-  let saving = false;
+  let saving: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let polling: ReturnType<typeof setInterval> | undefined;
   async function saveCloud(asCopy = false) {
-    if (saving) return;
+    while (saving) {
+      const epoch = workspaceEpoch();
+      await saving;
+      if (
+        epoch !== workspaceEpoch() ||
+        (!dirty.value && !asCopy && cloud.value)
+      )
+        return;
+    }
+    cancelScheduled();
+    saving = writeCloud(asCopy).finally(() => {
+      saving = undefined;
+    });
+    await saving;
+  }
+  async function writeCloud(asCopy: boolean) {
     const epoch = workspaceEpoch();
     try {
       if (!session.value.email) throw Error("Sign in before saving to cloud.");
@@ -62,7 +78,7 @@ export function cloudSync(
         throw Error(
           "A newer cloud revision exists. Reload it or save your work as a copy.",
         );
-      saving = true;
+
       status.value = "Saving to cloud…";
       const current = generation();
       const originalId = model.value.id;
@@ -85,12 +101,11 @@ export function cloudSync(
         ? "Saved locally · cloud changes pending"
         : "Saved to cloud";
       await persist();
+      if (epoch === workspaceEpoch() && dirty.value) schedule();
     } catch (e) {
       if (epoch !== workspaceEpoch()) return;
       error.value = (e as Error).message;
       status.value = "Cloud save failed";
-    } finally {
-      saving = false;
     }
   }
   async function refreshRemote() {
@@ -117,7 +132,7 @@ export function cloudSync(
   }
   function schedule() {
     cancelScheduled();
-    if (cloud.value && !conflict.value)
+    if (session.value.email && cloud.value && !conflict.value)
       timer = setTimeout(() => void saveCloud(), 1200);
   }
   function start() {

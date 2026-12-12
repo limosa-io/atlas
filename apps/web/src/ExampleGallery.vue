@@ -43,9 +43,8 @@ const previews = new Map(
 async function open() {
   busy.value = true;
   try {
-    await store.persist(true);
     const model = await routeInWorker(instantiateExample(entry.value.id));
-    store.replace(model);
+    await store.startProject(model);
     store.viewId = entry.value.openingView;
     await store.persist();
     emit("close");
@@ -60,7 +59,7 @@ async function open() {
   <h2>Examples</h2>
   <p>
     Explore real-world architecture patterns in fictional teaching models, then
-    open your own editable local copy.
+    open an editable copy {{store.session.email ? 'in your cloud account' : 'on this device'}}.
   </p>
   <div class="example-filters">
     <label>Search<input v-model="query" type="search" /></label

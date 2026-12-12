@@ -2,6 +2,7 @@ import { test as base, expect } from "@playwright/test";
 import { buildApp } from "../../apps/api/src/app.js";
 import { configSchema } from "../../apps/api/src/config.js";
 import { hash } from "../../apps/api/src/auth.js";
+import { sampleModel } from "../../packages/core/src/sample.js";
 import { emptyModel } from "../../packages/core/src/model.js";
 
 type Context = Awaited<ReturnType<typeof buildApp>> & {
@@ -231,4 +232,81 @@ test("cloud account saves and signs out while retaining local work", async ({
   await page.reload();
   await expect(page.locator(".save-state")).toContainText("Local project");
   await expect(page.locator(".archi-node")).toHaveCount(9);
+});
+
+test("design library saves new designs and imports and exports another project", async ({
+  page,
+  context,
+  oauth,
+}, info) => {
+  await context.addCookies([
+    { name: "session", value: "browser-session", url: "http://localhost:5183" },
+  ]);
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(window, "showOpenFilePicker");
+    Reflect.deleteProperty(window, "showSaveFilePicker");
+  });
+  await page.goto("/");
+  const dialog = page.getByRole("dialog");
+  const button = (name: string) =>
+    dialog.getByRole("button", { name, exact: true });
+  await button("New design").click();
+  await page.getByLabel("Design name").fill("Operations");
+  await button("Create model").click();
+  await expect(dialog).toHaveCount(0);
+  expect(oauth.repo.list("owner").map((p) => p.name)).toContain("Operations");
+  await page.locator(".account").click();
+  const chooser = page.waitForEvent("filechooser");
+  await button("Import").click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "network.json",
+    mimeType: "application/json",
+    buffer: Buffer.from(
+      JSON.stringify({ ...sampleModel(), id: "imported", name: "Network" }),
+    ),
+  });
+  await button("Open imported model").click();
+  await expect(dialog).toHaveCount(0);
+  expect(oauth.repo.list("owner").map((p) => p.name)).toContain("Network");
+  await page.locator(".account").click();
+  await expect(dialog.locator("article")).toHaveCount(3);
+  await expect(dialog.locator(".preview img").first()).toBeVisible();
+  await expect(dialog.locator(".preview img").first()).toHaveJSProperty(
+    "complete",
+    true,
+  );
+  await page.screenshot({
+    path: "/tmp/atlas-library-" + info.project.name + ".png",
+  });
+  expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
+  await page.getByLabel("Search designs").fill("oper");
+  await expect(dialog.locator("article")).toHaveCount(1);
+  await dialog.locator("article").getByText("Export").click();
+  await dialog.getByLabel("File format").selectOption("json");
+  const download = page.waitForEvent("download");
+  await button("Download export").click();
+  expect((await download).suggestedFilename()).toBe("Operations.json");
+  await expect(page.locator(".project-name")).toHaveText("Network");
+  await button("List view").click();
+  await button("Rename Operations").click();
+  await dialog.getByLabel("Design name").fill("Operations 2");
+  await button("Save name").click();
+  await expect(button("Rename Operations 2")).toBeVisible();
+  await button("Delete Operations 2").click();
+  await button("Delete cloud project").click();
+  await expect(dialog.locator("article")).toHaveCount(2);
+  await dialog
+    .locator("article")
+    .filter({ hasText: "Network" })
+    .getByText("Duplicate")
+    .click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(".project-name")).toHaveText("Copy of Network");
+  expect(oauth.repo.list("owner").map((p) => p.name)).toContain(
+    "Copy of Network",
+  );
 });

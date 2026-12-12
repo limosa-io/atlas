@@ -108,7 +108,7 @@ export const useEditor = defineStore("editor", () => {
     await persistence;
     if (strict && failed)
       throw new Error(
-        "Save failed. Export your current model before opening an example.",
+        "Save failed. Export your current model before switching projects.",
       );
   }
   function changed() {
@@ -212,6 +212,22 @@ export const useEditor = defineStore("editor", () => {
     historyTick.value++;
     void persist();
   }
+  async function beforeSwitch() {
+    await editQueue;
+    if (cloud.value && dirty.value && session.value.email) {
+      await saveCloud();
+      if (dirty.value)
+        throw Error(
+          error.value || "Cloud changes are pending. Try again after saving.",
+        );
+    }
+    await persist(true);
+  }
+  async function startProject(next: Model) {
+    await beforeSwitch();
+    replace(next);
+    if (session.value.email) await saveCloud();
+  }
   function disconnectCloud() {
     workspaceEpoch++;
     sync.cancelScheduled();
@@ -258,7 +274,7 @@ export const useEditor = defineStore("editor", () => {
   }
   const listLocal = local.list;
   async function openLocal(id: string) {
-    await persist();
+    await beforeSwitch();
     const p = await local.get(id);
     if (!p) throw Error("Local project is missing.");
     replace(p.model, p.cloud);
@@ -267,6 +283,8 @@ export const useEditor = defineStore("editor", () => {
     await persist();
   }
   return {
+    startProject,
+    beforeSwitch,
     disconnectCloud,
     routingBusy,
     cancelPendingRouting,

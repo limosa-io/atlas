@@ -327,7 +327,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
     </div>
     <div class="local-note">
       <FolderOpen :size="16" /><span
-        >Local files stay on this device until you save to cloud.</span
+        >{{ store.cloud ? "Changes sync to your cloud project." : "This model stays on this device until you save it to the cloud." }}</span
       >
     </div>
   </aside>

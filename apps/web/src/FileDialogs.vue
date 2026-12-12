@@ -27,15 +27,34 @@ defineProps<{
       <li v-for="issue in files.imported.issues" :key="issue">{{ issue }}</li>
     </ul>
     <p>
-      The imported model will become the active project. Your current project
-      stays in local storage.
+      {{
+        store.session.email
+          ? "This import creates a new cloud project."
+          : "The imported model will become the active project."
+      }}
+      Your current project stays in local storage.
     </p>
-    <button class="primary" @click="files.acceptImport">
+    <button class="primary" :disabled="busy" @click="files.acceptImport">
       Open imported model
     </button></template
   >
   <template v-if="modal === 'export'"
     ><h2>Export model</h2>
+    <template v-if="files.libraryModel"
+      ><strong>{{ files.libraryModel.name }}</strong>
+      <img class="export-preview" alt="Design preview" :src="files.preview" />
+      <label
+        >Preview view<select v-model="files.viewIndex">
+          <option
+            v-for="(view, i) in files.libraryModel.views"
+            :key="view.id"
+            :value="i"
+          >
+            {{ label(view) }}
+          </option>
+        </select></label
+      ></template
+    >
     <label
       >File format<select v-model="files.exportFormat">
         <option value="json">Editor JSON · full fidelity</option>
@@ -94,7 +113,7 @@ defineProps<{
       >
         Copy {{ files.exportFormat.toUpperCase() }} to clipboard</button
       ><button
-        v-if="store.model.source"
+        v-if="files.renderModel.source"
         :disabled="busy"
         @click="files.exportOriginal"
       >
@@ -156,3 +175,16 @@ defineProps<{
     </button></template
   >
 </template>
+
+<style scoped>
+.export-preview {
+  display: block;
+  width: 100%;
+  height: 220px;
+  object-fit: contain;
+  background: white;
+  margin: 12px 0;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+}
+</style>

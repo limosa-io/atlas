@@ -6,6 +6,7 @@ interface ProjectSummary {
   id: string;
   name: string;
   revision: number;
+  updated: number;
 }
 interface GrantSummary {
   id: string;
@@ -59,6 +60,8 @@ export function useWorkspace(
       await safely(async () => {
         store.session = await store.api<Session>("/api/session");
         if (!store.session.email) return;
+        if (store.cloud && store.dirty && !store.conflict)
+          await store.saveCloud();
         const [list, access] = await Promise.allSettled([
           store.api<{ projects: ProjectSummary[] }>("/api/projects"),
           store.api<GrantSummary[]>("/api/grants"),
@@ -76,6 +79,8 @@ export function useWorkspace(
   }
   async function signOut() {
     await safely(async () => {
+      if (store.cloud && store.dirty && !store.conflict)
+        await store.saveCloud();
       await store.api("/api/logout", { method: "POST" });
       store.session = { email: null };
       await store.disconnectCloud();
@@ -87,7 +92,7 @@ export function useWorkspace(
   }
   async function openCloud(id: string) {
     await safely(async () => {
-      if (store.dirty) await store.persist();
+      if (id !== store.cloud?.id) await store.beforeSwitch();
       const p = await store.api<ProjectSnapshot>(`/api/projects/${id}`);
       store.replace(p.model, { id: p.id, revision: p.revision });
       modal.value = "";

@@ -1,6 +1,6 @@
-import { computed, nextTick, ref, watch, type Ref } from "vue";
+import { computed, shallowRef, nextTick, ref, watch, type Ref } from "vue";
 import type { ImportResult } from "../../../packages/adapters/src/index.js";
-import { modelSchema } from "../../../packages/core/src/model.js";
+import { modelSchema, type Model } from "../../../packages/core/src/model.js";
 import type { ProcessingResults } from "../../../packages/processing/src/index.js";
 import { copyView, exportPng, viewSvg } from "./export";
 import {
@@ -20,7 +20,33 @@ export function useModelFiles(
   },
 ) {
   const { busy, modal, safely, fit } = options;
-  const renderModel = computed(() => store.model);
+  const libraryModel = shallowRef<Model>();
+  const renderModel = computed(() => libraryModel.value ?? store.model);
+  const viewIndex = ref(0);
+  const exportView = computed(
+    () => libraryModel.value?.views[viewIndex.value] ?? store.view,
+  );
+  const preview = computed(() =>
+    libraryModel.value
+      ? "data:image/svg+xml;charset=utf-8," +
+        encodeURIComponent(viewSvg(renderModel.value, exportView.value))
+      : "",
+  );
+  function exportProject(model: Model) {
+    viewIndex.value =
+      model === store.model
+        ? model.views.indexOf(store.view)
+        : Math.max(
+            0,
+            model.views.findIndex((v) => v.nodes.length),
+          );
+    libraryModel.value = model;
+    ack.value = exportSelected.value = false;
+    modal.value = "export";
+  }
+  watch(modal, (value) => {
+    if (value !== "export") libraryModel.value = undefined;
+  });
   const imported = ref<ImportResult>();
   const report = ref<ProcessingResults["analyze"]>();
   const analysisRoot = ref<string>();
@@ -39,7 +65,7 @@ export function useModelFiles(
     try {
       await safely(async () => {
         try {
-          await copyView(store.model, store.view, format);
+          await copyView(renderModel.value, exportView.value, format);
         } catch (error) {
           if (error instanceof DOMException && error.name === "NotAllowedError")
             throw Error(
@@ -116,17 +142,22 @@ export function useModelFiles(
   }
   function acceptImport() {
     if (!imported.value) return;
-    store.replace(imported.value.model);
-    modal.value = "";
-    void nextTick(fit);
+    const next = imported.value.model;
+    if (busy.value) return;
+    busy.value = true;
+    void safely(async () => {
+      await store.startProject(next);
+      modal.value = "";
+      void nextTick(fit);
+    }).finally(() => (busy.value = false));
   }
   async function exportModel() {
     if (busy.value) return;
     busy.value = true;
     await safely(async () => {
       const format = exportFormat.value;
-      const model = store.model,
-        view = store.view;
+      const model = renderModel.value,
+        view = exportView.value;
       const acknowledgeLoss = ack.value,
         selected = exportSelected.value;
       const extensions = {
@@ -168,13 +199,13 @@ export function useModelFiles(
           return result.xml;
         },
       );
-      if (saved) modal.value = "";
+      if (saved) modal.value = libraryModel.value ? "cloud" : "";
     });
     busy.value = false;
   }
   async function exportOriginal() {
-    if (busy.value || !store.model.source) return;
-    const source = store.model.source;
+    if (busy.value || !renderModel.value.source) return;
+    const source = renderModel.value.source;
     const extension = source.format === "archi" ? ".archimate" : ".xml";
     busy.value = true;
     await safely(() =>
@@ -205,6 +236,11 @@ export function useModelFiles(
     busy.value = false;
   }
   return {
+    exportProject,
+    preview,
+    viewIndex,
+    renderModel,
+    libraryModel,
     copyImage,
     copyStatus,
     imported,

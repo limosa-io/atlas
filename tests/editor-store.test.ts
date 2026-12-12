@@ -242,3 +242,39 @@ it("builds queued field edits against the previous accepted result", async () =>
   await store.undo();
   expect(store.view.nodes[0]).toMatchObject({ width: 600, height: 84 });
 });
+
+it("creates signed-in projects in the cloud and flushes edits before switching", async () => {
+  const request = vi.mocked(fetch);
+  await store.startProject(sampleModel());
+  expect(request).not.toHaveBeenCalled();
+  store.session = { email: "editor@example.org" };
+  request
+    .mockResolvedValueOnce(Response.json({ id: "one", revision: 1 }))
+    .mockResolvedValueOnce(Response.json({ id: "one", revision: 2 }))
+    .mockResolvedValueOnce(Response.json({ id: "two", revision: 1 }));
+  await store.startProject(sampleModel());
+  await store.apply([{ type: "renameModel", name: "Edited" }]);
+  await store.startProject({ ...sampleModel(), id: "next" });
+  expect(
+    request.mock.calls.map(([url, options]) => [url, options?.method]),
+  ).toEqual([
+    ["/api/projects", "POST"],
+    ["/api/projects/one", "PUT"],
+    ["/api/projects", "POST"],
+  ]);
+  expect(JSON.parse(String(request.mock.calls[1][1]?.body))).toMatchObject({
+    expectedRevision: 1,
+    model: { name: "Edited" },
+  });
+  expect(store.cloud?.id).toBe("two");
+});
+
+it("keeps a failed first cloud save available locally", async () => {
+  store.session = { email: "editor@example.org" };
+  vi.mocked(fetch).mockRejectedValueOnce(Error("Offline"));
+  await store.startProject({ ...sampleModel(), name: "Local fallback" });
+  await store.persist();
+  expect(store.cloud).toBeNull();
+  expect(store.error).toContain("Offline");
+  expect(mocks.save.mock.calls.at(-1)?.[0].model.name).toBe("Local fallback");
+});
