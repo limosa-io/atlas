@@ -18,6 +18,7 @@ import {
   Redo2,
   Scan,
   SlidersHorizontal,
+  ChevronLeft,
   Undo2,
   Upload,
   X,
@@ -116,6 +117,7 @@ const {
   onNodesInitialized,
   zoomIn,
   zoomOut,
+  panBy,
   screenToFlowCoordinate,
   viewport,
   getSelectedNodes,
@@ -742,6 +744,28 @@ function select(id: string, shift = false) {
     shift ? [...new Set([...store.selected, id])] : [id],
     shift ? store.selectedEdges : [],
   );
+  if (!shift && window.matchMedia("(pointer: coarse)").matches)
+    void nextTick(() => revealConnectionButtons(id));
+}
+
+function revealConnectionButtons(id: string) {
+  const canvas = canvasPane.value?.querySelector(".vue-flow");
+  const controls = canvas?.querySelectorAll(
+    `.vue-flow__node[data-id="${CSS.escape(id)}"] .quick-connect-arrows > button`,
+  );
+  if (!canvas || !controls?.length) return;
+  const area = canvas.getBoundingClientRect();
+  const buttons = Array.from(controls, (button) => button.getBoundingClientRect());
+  // Avoid moving a large box if both opposite controls cannot fit at this zoom.
+  function shift(start: number, end: number, low: "left" | "top", high: "right" | "bottom") {
+    const min = start + 4 - Math.min(...buttons.map(b => b[low]));
+    const max = end - 4 - Math.max(...buttons.map(b => b[high]));
+    return min > max ? 0 : Math.max(min, Math.min(0, max));
+  }
+  panBy({
+    x: shift(area.left, area.right, "left", "right"),
+    y: shift(area.top, area.bottom, "top", "bottom"),
+  });
 }
 function paletteOver(event: DragEvent) {
   if (event.dataTransfer?.types.includes("application/x-archimate-element")) {
@@ -1125,14 +1149,14 @@ onMounted(async () => {
           :disabled="busy"
           @click="files.chooseFile(() => fileInput?.click())"
         >
-          <Upload :size="16" />Import</button
+          <Upload :size="16" /><span>Import</span></button
         ><button
           @click="
             modal = 'export';
             ack = false;
           "
         >
-          <Download :size="16" />Export</button
+          <Download :size="16" /><span>Export</span></button
         ><input
           ref="fileInput"
           class="sr-only"
@@ -1192,13 +1216,14 @@ onMounted(async () => {
         />
         <button @click="analysis()"><Activity :size="16" />Analyze</button>
         <button
+          aria-label="Group selection"
           :disabled="!store.selected.length"
           @click="
             groupName = 'New group';
             modal = 'group';
           "
         >
-          Group selection
+          Group<span class="selection-word">selection</span>
         </button>
       </div>
     </div>
@@ -1282,11 +1307,12 @@ onMounted(async () => {
             ><span class="view-label">Diagram view</span>
           </div>
           <button
-            class="quiet"
+            class="quiet previous-view"
+            aria-label="Back"
             :disabled="!viewHistory.length"
             @click="previousView"
           >
-            Back
+            <ChevronLeft :size="18" /><span>Back</span>
           </button>
           <EditorTools
             :model="store.model"
@@ -1315,7 +1341,7 @@ onMounted(async () => {
               )
             "
           >
-            <MoreHorizontal :size="16" />Actions
+            <MoreHorizontal :size="16" /><span>Actions</span>
           </button>
           <ArrangeControls
             :view="store.view"
@@ -1325,6 +1351,7 @@ onMounted(async () => {
           />
           <button
             class="quiet"
+            aria-label="Properties"
             @click="
               inspector = !inspector;
               navigation = false;
@@ -1597,6 +1624,7 @@ onMounted(async () => {
           ><button aria-label="Fit diagram" @click="fitView({ padding: 0.3 })">
             <Scan :size="18" />
           </button>
+          <span class="mobile-view-name">{{ label(store.view) }}</span>
         </div>
         <div class="canvas-caption">
           {{ store.view.nodes.length }} occurrences <span>·</span>

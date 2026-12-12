@@ -203,12 +203,9 @@ const behavior = computed(() =>
     "
   >
     <QuickConnectArrows
-      v-if="
-        data.canQuickConnect &&
-        !editingName &&
-        !resizePreview &&
-        !connectionStartHandle
-      "
+      v-if="data.canQuickConnect && !editingName && !resizePreview"
+      v-show="!connectionStartHandle"
+      :node-id="id"
       :show-connect="selected && data.singleSelected"
       @connect-existing="emit('connect-existing')"
       @choose="emit('quick-connect', $event)"

@@ -848,7 +848,9 @@ dd {
   .navigator,
   .inspector {
     display: none;
-    position: absolute;
+    position: fixed;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     top: 0;
     bottom: 0;
     z-index: 20;
@@ -869,16 +871,29 @@ dd {
   .inspector.open {
     display: block;
   }
+  .navigator > * {
+    flex-shrink: 0;
+  }
+  .navigator .element-list {
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  .navigator .pane-tabs {
+    margin-top: 8px;
+  }
+  .navigator .pane-heading, .inspector .pane-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    background: var(--panel);
+    padding-block: 6px;
+  }
   .drawer-scrim {
     display: block;
-    position: absolute;
+    position: fixed;
     inset: 0;
     background: #20323f44;
     z-index: 19;
-  }
-  .topbar {
-    padding: 12px 16px;
-    gap: 18px;
   }
   .save-detail {
     display: none;
@@ -919,29 +934,16 @@ dd {
   }
 }
 @media (max-width: 600px) {
-  .topbar {
-    min-height: 73px;
-    padding: 10px 12px;
-    gap: 10px;
-  }
   .project-name {
     font-size: 15px;
   }
   .account {
     padding: 7px;
   }
-  .toolbar {
-    gap: 3px;
-    padding: 7px 8px;
-  }
   .toolbar button {
     min-height: 44px;
     font-size: 11px;
     padding: 7px 9px;
-  }
-  .toolbar-group {
-    padding: 0;
-    gap: 2px;
   }
   .canvas-tools {
     order: 4;
@@ -953,12 +955,6 @@ dd {
   }
   .canvas-tools button {
     flex: 1;
-  }
-  .canvas-caption {
-    font-size: 9px;
-    bottom: 13px;
-    max-width: 62%;
-    right: 5px;
   }
   .statusbar {
     padding: 6px 10px;
@@ -1001,9 +997,6 @@ dd {
   }
   .view-label {
     display: none;
-  }
-  .canvas-heading > button span {
-    font-size: 10px;
   }
   .brand svg {
     width: 20px;
@@ -1048,7 +1041,7 @@ dd {
   .toolbar > .canvas-tools button {
     padding: 7px 5px;
     gap: 4px;
-    font-size: 10px;
+    font-size: 11px;
   }
   .canvas-heading button,
   .account {
@@ -1067,9 +1060,6 @@ dd {
     min-width: 44px;
     min-height: 44px;
   }
-  .canvas-caption {
-    max-width: 70%;
-  }
 }
 
 .mobile-zoom-strip {
@@ -1083,8 +1073,8 @@ dd {
     display: flex;
     align-items: center;
     gap: 4px;
-    min-height: 60px;
-    padding: 8px;
+    min-height: 52px;
+    padding: 4px 8px;
     background: var(--canvas);
     border-top: 1px solid var(--border);
   }
@@ -1092,14 +1082,6 @@ dd {
     width: 44px;
     height: 44px;
     padding: 8px;
-  }
-  .canvas-caption {
-    bottom: 18px;
-    max-width: 57%;
-    font-size: 9px;
-  }
-  .canvas-caption > span:last-of-type {
-    display: none;
   }
 }
 
@@ -1224,5 +1206,168 @@ dd {
   }
   .connection-instruction {
     flex-basis: 100%;
+  }
+}
+
+.previous-view svg {
+  display: none;
+}
+.toolbar .canvas-tools > button:last-child {
+  gap: 0.3em;
+}
+@media (max-width: 900px) {
+  .workbench {
+    min-height: 0;
+  }
+  .topbar {
+    min-height: 54px;
+    padding: 4px 10px;
+    gap: 6px;
+  }
+  .toolbar {
+    padding: 4px 6px;
+    gap: 4px;
+  }
+  .toolbar-group {
+    padding: 0;
+    gap: 3px;
+  }
+  .toolbar button {
+    min-width: 44px;
+    padding-inline: 6px;
+  }
+  .canvas-heading > details > summary {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 6px;
+  }
+  .canvas-heading > details[open] > summary {
+    background: var(--active);
+    border-color: var(--active-border);
+  }
+  .canvas-heading :is(.editor-tools-panel, .arrange-menu),
+  .toolbar .auto-layout-options {
+    position: fixed;
+    inset: auto 8px max(8px, env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    max-height: min(62dvh, calc(100dvh - 220px));
+    overflow: auto;
+    overscroll-behavior: contain;
+    border-radius: 10px;
+  }
+  .workbench
+    :is(
+      input:not([type="checkbox"], [type="radio"], [type="color"]),
+      select,
+      textarea
+    ) {
+    font-size: 16px;
+  }
+  .navigator .palette details button,
+  .relationship-picker button {
+    min-height: 44px;
+  }
+  .statusbar {
+    padding-block: 4px max(4px, env(safe-area-inset-bottom));
+  }
+}
+@media (max-width: 600px) {
+  .toolbar > .canvas-tools .auto-layout-toggle {
+    flex: 0 0 44px;
+  }
+  .connection-guide-actions {
+    gap: 2px;
+  }
+  .connection-guide-actions button {
+    padding: 4px;
+    font-size: 12px;
+  }
+  .toolbar .selection-word,
+  .canvas-heading > div:first-child span,
+  .canvas-heading > button span,
+  .canvas-caption {
+    display: none;
+  }
+  .canvas-heading {
+    flex-wrap: nowrap;
+    gap: 3px;
+    padding: 3px 6px;
+    min-height: 51px;
+  }
+  .canvas-heading > div:first-child {
+    flex: none;
+    min-width: 0;
+  }
+  .canvas-heading > details > summary {
+    font-size: 11px;
+    padding-inline: 4px;
+  }
+  .canvas-heading > button {
+    padding: 6px;
+  }
+  .previous-view svg {
+    display: block;
+  }
+  .mobile-view-name {
+    margin-left: auto;
+    padding-left: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+}
+@media (max-width: 379px), (min-width: 601px) and (max-width: 900px) {
+  .toolbar > .toolbar-group:first-child button span {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .canvas-tools button:not(.auto-layout-toggle) > svg {
+    display: none;
+  }
+}
+@media (min-width: 601px) and (max-width: 900px) {
+  .canvas-heading {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .canvas-heading > button {
+    padding-inline: 6px;
+  }
+  .toolbar .selection-word {
+    display: none;
+  }
+  .toolbar-group {
+    gap: 2px;
+  }
+  .toolbar button {
+    padding-inline: 4px;
+  }
+  .toolbar {
+    justify-content: space-between;
+  }
+  .toolbar button {
+    font-size: 11px;
+  }
+}
+@media (max-height: 480px) and (max-width: 900px) {
+  .canvas-heading :is(.editor-tools-panel, .arrange-menu),
+  .toolbar .auto-layout-options {
+    max-height: 70dvh;
+  }
+  .canvas-caption {
+    display: none;
+  }
+  .canvas-pane .picker-docked {
+    position: fixed !important;
+    inset: auto 0 0 !important;
+    max-height: 48dvh !important;
   }
 }

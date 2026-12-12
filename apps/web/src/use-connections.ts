@@ -130,7 +130,14 @@ export function useConnections(
     const point = "changedTouches" in event ? event.changedTouches[0] : event;
     if (!point) return;
     const hit = document.elementFromPoint(point.clientX, point.clientY);
-    if (hit?.closest(".vue-flow__handle")) return;
+    // Vue Flow handles native handle drops itself. The directional buttons
+    // use pointer capture, so resolve their explicit target here too.
+    const handle = hit?.closest<HTMLElement>(".vue-flow__handle");
+    if (
+      handle &&
+      (event.type !== "pointerup" || !handle.classList.contains("target"))
+    )
+      return;
     const id = hit?.closest(".vue-flow__node")?.getAttribute("data-id");
     if (!id) {
       if (
@@ -150,7 +157,7 @@ export function useConnections(
             source: drag.nodeId,
             sourceHandle: drag.handleId,
             target: id,
-            targetHandle: null,
+            targetHandle: handle?.dataset.handleid ?? null,
           }
         : {
             source: id,

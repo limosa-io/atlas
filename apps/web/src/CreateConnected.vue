@@ -675,7 +675,13 @@ async function save() {
 }
 @media (max-width: 650px) {
   .connect-header {
-    padding: 20px 48px 0 18px;
+    padding: 16px 48px 0 16px;
+  }
+  .connect-header h2 {
+    font-size: 18px;
+  }
+  .connect-header p {
+    margin-bottom: 8px;
   }
   .connect-body {
     grid-template-columns: minmax(0, 1fr);

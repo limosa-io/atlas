@@ -47,6 +47,13 @@ Run `npm run typecheck`, `npm test`, `npm run build`, then `npm run test:browser
 
 Regression tests cover processing parity, worker lifecycle, projection, edit/routing atomicity, recovery and stale cloud/project writes. Existing fixture tests cover format conversions, source passthrough, ZIP limits and independent XSD validation. Tests pass generated XML directly to the validator and leave tracked fixtures unchanged. These checks do not establish third-party ArchiMate conformance, live identity-provider behavior or production deployment health.
 
+Each directional + button opens Create and connect on click, tap or keyboard
+activation. Moving 5 CSS pixels with a mouse or pen, or 9 with touch, starts a
+connector from that side. The button keeps pointer capture while the controls
+are hidden. Cancelling the gesture clears the preview without editing the model.
+On touch screens, selecting a box pans the canvas just enough to expose its
+controls when they fit at the current zoom.
+
 Connector drags dropped on an element body use automatic attachment for that
 endpoint. Explicit handle drops retain their side or port attachment. Reconnecting
 an endpoint onto a box preserves the opposite endpoint's attachment.

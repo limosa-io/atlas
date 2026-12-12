@@ -1,13 +1,68 @@
 <script setup lang="ts">
-import { useVueFlow } from "@vue-flow/core";
+import { onBeforeUnmount } from "vue";
+import { useVueFlow, type Position } from "@vue-flow/core";
 import { Plus, Link2 } from "lucide-vue-next";
 import type { Port } from "../../core/src/model.js";
-defineProps<{ showConnect?: boolean }>();
+const props = defineProps<{ nodeId: string; showConnect?: boolean }>();
 const emit = defineEmits<{
   choose: [side: Port["side"]];
   connectExisting: [];
 }>();
-const { viewport } = useVueFlow();
+const flow = useVueFlow();
+const { viewport } = flow;
+let press: PointerEvent | undefined;
+let dragging = false;
+
+function begin(event: PointerEvent) {
+  if (!event.isPrimary || event.button !== 0 || press) return;
+  (event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+  press = event;
+  dragging = false;
+}
+
+function move(event: PointerEvent, side: Port["side"]) {
+  if (press?.pointerId !== event.pointerId) return;
+  const bounds = flow.vueFlowRef.value?.getBoundingClientRect();
+  if (!bounds) return;
+  const point = {
+    x: event.clientX - bounds.left,
+    y: event.clientY - bounds.top,
+  };
+  if (!dragging) {
+    const distance = Math.hypot(
+      event.clientX - press.clientX,
+      event.clientY - press.clientY,
+    );
+    if (distance < (event.pointerType === "touch" ? 9 : 5)) return;
+    dragging = true;
+    const nodeId = props.nodeId,
+      handleId = `source:${side}`;
+    flow.startConnection(
+      {
+        nodeId,
+        id: handleId,
+        position: side as Position,
+        type: "source",
+        ...point,
+      },
+      point,
+    );
+    flow.emits.connectStart({ event, nodeId, handleId, handleType: "source" });
+  }
+  flow.updateConnection(point);
+}
+
+function finish(event?: PointerEvent) {
+  if (!press || (event && press.pointerId !== event.pointerId)) return;
+  press = undefined;
+  if (!dragging) return;
+  // Only release commits. Lost capture or a system gesture cancels the preview.
+  const drop = event?.type === "pointerup" ? event : undefined;
+  flow.emits.connectEnd(drop);
+  flow.endConnection(drop);
+}
+onBeforeUnmount(() => finish());
+
 const directions = [
   { side: "top", label: "above" },
   { side: "right", label: "to the right" },
@@ -27,11 +82,18 @@ const directions = [
       class="quick-connect-arrow nodrag nopan"
       :class="direction.side"
       :aria-label="`Add connected element ${direction.label}`"
-      :title="`Add an element ${direction.label} and connect it`"
-      @pointerdown.stop
+      :title="`Click to add an element ${direction.label}, or drag to connect to another element`"
+      @contextmenu.prevent.stop
+      @pointerdown.stop="begin"
+      @pointermove="move($event, direction.side)"
+      @pointerup.stop="finish"
+      @lostpointercapture="finish"
+      @pointercancel="finish"
       @dblclick.stop
       @keydown.stop
-      @click.stop="emit('choose', direction.side)"
+      @click.stop="
+        !$event.detail || !dragging ? emit('choose', direction.side) : undefined
+      "
     >
       <Plus :size="18" :stroke-width="2.5" />
     </button>
@@ -52,6 +114,7 @@ const directions = [
 <style>
 .quick-connect-arrows {
   position: absolute;
+  --quick-distance: 42px;
   inset: 0;
   pointer-events: none;
   z-index: 1;
@@ -61,19 +124,31 @@ const directions = [
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: none;
+  user-select: none;
+  -webkit-touch-callout: none;
   width: 36px;
   height: 36px;
   min-height: 36px;
   padding: 0;
   border: 1px solid var(--border, #b9c9c7);
   border-radius: 8px;
-  background: var(--surface, #fff);
+  background: var(--panel, #fff);
   color: var(--accent, #245c52);
   box-shadow: 0 1px 5px #172b3a26;
   visibility: hidden;
   pointer-events: none;
   cursor: pointer;
   transform: translate(-50%, -50%) scale(var(--quick-scale));
+}
+@media (pointer: coarse) {
+  .quick-connect-arrows {
+    --quick-distance: 46px;
+  }
+  .quick-connect-arrow {
+    width: 44px;
+    height: 44px;
+  }
 }
 .quick-connect-arrow::before {
   content: "";
@@ -106,18 +181,18 @@ const directions = [
 }
 .quick-connect-arrow.top {
   left: 50%;
-  top: calc(-42px * var(--quick-scale));
+  top: calc(-1 * var(--quick-distance) * var(--quick-scale));
 }
 .quick-connect-arrow.bottom {
   left: 50%;
-  top: calc(100% + 42px * var(--quick-scale));
+  top: calc(100% + var(--quick-distance) * var(--quick-scale));
 }
 .quick-connect-arrow.left {
-  left: calc(-42px * var(--quick-scale));
+  left: calc(-1 * var(--quick-distance) * var(--quick-scale));
   top: 50%;
 }
 .quick-connect-arrow.right {
-  left: calc(100% + 42px * var(--quick-scale));
+  left: calc(100% + var(--quick-distance) * var(--quick-scale));
   top: 50%;
 }
 .archi-node:hover .quick-connect-arrow,
@@ -128,7 +203,7 @@ const directions = [
 }
 .quick-connect-arrow:hover {
   background: var(--accent, #245c52);
-  color: #fff;
+  color: var(--on-accent, #fff);
 }
 .quick-connect-arrow:focus-visible {
   outline: 2px solid var(--accent, #245c52);
@@ -148,7 +223,7 @@ const directions = [
   min-height: 36px;
   border: 1px solid var(--accent, #245c52);
   border-radius: 6px;
-  background: var(--surface, #fff);
+  background: var(--panel, #fff);
   color: var(--accent, #245c52);
   box-shadow: 0 2px 6px #172b3a26;
   font-size: 12px;
@@ -157,7 +232,7 @@ const directions = [
 }
 .connect-existing-action:hover {
   background: var(--accent, #245c52);
-  color: #fff;
+  color: var(--on-accent, #fff);
 }
 .connect-existing-action:focus-visible {
   outline: 2px solid var(--accent, #245c52);
