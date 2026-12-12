@@ -16,7 +16,6 @@ import {
   exportFile,
   exportZip,
 } from "../packages/adapters/src/index.js";
-import { writeFileSync, mkdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 describe("canonical commands", () => {
   it("updates one element across views and preserves content when removing an occurrence", () => {
@@ -141,8 +140,6 @@ describe("canonical commands", () => {
     }
     expect(analyze(m).elements).toBe(1000);
     expect(diagnostics(m)).toEqual([]);
-    mkdirSync("fixtures", { recursive: true });
-    writeFileSync("fixtures/performance.json", JSON.stringify(m));
   });
 });
 describe("file adapters", () => {
@@ -206,16 +203,10 @@ describe("file adapters", () => {
     ).toHaveLength(0);
   });
   it("validates generated exchange XML against pinned official schemas", () => {
-    writeFileSync(
-      "fixtures/sample.xml",
-      exportFile(sampleModel(), "exchange").xml,
-    );
     expect(() =>
-      execFileSync(
-        "python3",
-        ["scripts/validate-xsd.py", "fixtures/sample.xml"],
-        { encoding: "utf8" },
-      ),
+      execFileSync("python3", ["scripts/validate-xsd.py", "-"], {
+        input: exportFile(sampleModel(), "exchange").xml,
+      }),
     ).not.toThrow();
   });
 });
@@ -325,8 +316,6 @@ it("keeps XML escapes, colors, nested notes and image assets recoverable", async
   expect(native.source?.assets["images/test.png"]).toBe(
     recovered.source!.assets["images/test.png"],
   );
-  writeFileSync("fixtures/nested-images.archimate.zip", zip);
-  writeFileSync("fixtures/nested.xml", xml);
 });
 it("rejects unsafe ZIP paths and expanded archive sizes", async () => {
   const { zipSync, strToU8 } = await import("fflate");

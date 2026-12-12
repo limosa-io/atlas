@@ -8,8 +8,6 @@ for (const [side, wording] of [
   test(`directional creation ${side}`, async ({ page }, info) => {
     await page.goto("/");
     await expect(page.locator(".archi-node")).toHaveCount(9);
-    const dismiss = page.getByRole("button", { name: "Dismiss MCP message" });
-    if (await dismiss.isVisible()) await dismiss.click();
     if (info.project.name === "mobile")
       await page
         .getByRole("button", { name: "Fit diagram", exact: true })

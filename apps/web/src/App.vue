@@ -13,7 +13,6 @@ import {
   Link,
   Minus,
   MoreHorizontal,
-  Plug,
   PanelLeft,
   Plus,
   Redo2,
@@ -54,12 +53,17 @@ const CreateConnected = defineAsyncComponent(
 );
 const FileDialogs = defineAsyncComponent(() => import("./FileDialogs.vue"));
 import ModelNavigator from "./ModelNavigator.vue";
-import McpConnection from "./McpConnection.vue";
+
 import PropertiesInspector from "./PropertiesInspector.vue";
 const WorkspaceDialogs = defineAsyncComponent(
   () => import("./WorkspaceDialogs.vue"),
 );
-import { type ContextTarget, type MenuAction } from "./context-actions";
+import { copyScope } from "../../../packages/core/src/clipboard.js";
+import {
+  selectionTarget,
+  type ContextTarget,
+  type MenuAction,
+} from "./context-actions";
 import { useCanvasEdits } from "./use-canvas-edits";
 import { useClipboard } from "./use-clipboard";
 import { useConnections } from "./use-connections";
@@ -67,7 +71,7 @@ import { useDiagramRendering } from "./use-diagram-rendering";
 import { useEditorKeyboard } from "./use-editor-keyboard";
 import { useModelFiles } from "./use-model-files";
 import { useNesting } from "./use-nesting";
-import { useSelection } from "./use-selection";
+import { storeToRefs } from "pinia";
 import { useWorkspace } from "./use-workspace";
 import {
   deletionImpact,
@@ -84,7 +88,6 @@ import {
 } from "../../../packages/core/src/model.js";
 import {
   absolutePosition,
-  descendants,
   dissolveContainer,
   orderedNodes,
 } from "../../../packages/core/src/nesting.js";
@@ -94,15 +97,8 @@ import {
   isConnectableType,
   relationshipDescriptions,
 } from "../../../packages/core/src/relationships.js";
-const mcpOpen = ref(true);
-try {
-  mcpOpen.value = localStorage.getItem("atlas:mcp-notice-dismissed") !== "true";
-} catch {
-  /* Discovery stays available without storage. */
-}
 const navigator = ref<InstanceType<typeof ModelNavigator>>();
-const selectedEdges = ref<string[]>([]),
-  showOverview = ref(false);
+const showOverview = ref(false);
 const layoutPreview = ref<View>(),
   layoutBaseline = ref("");
 const viewHistory = ref<string[]>([]);
@@ -117,6 +113,7 @@ const location = window.location;
 const store = useEditor();
 const {
   fitView,
+  onNodesInitialized,
   zoomIn,
   zoomOut,
   screenToFlowCoordinate,
@@ -124,6 +121,14 @@ const {
   getSelectedNodes,
   getSelectedEdges,
 } = useVueFlow();
+// Vue Flow also snaps positions during mount. Preserve recovered coordinates
+// and wait for measured node bounds before fitting the initial viewport.
+const canvasReady = ref(false);
+onNodesInitialized(() => {
+  if (canvasReady.value) return;
+  canvasReady.value = true;
+  void fitView({ padding: 0.3 });
+});
 const navigation = ref(false),
   inspector = ref(false),
   tab = ref<"model" | "palette">("model"),
@@ -133,7 +138,6 @@ const navigation = ref(false),
   fileInput = ref<HTMLInputElement>(),
   connectMode = ref(false),
   connectStart = ref<string>(),
-  selectedEdge = ref<string>(),
   localProjects = ref<any[]>([]),
   viewName = ref(""),
   rename = ref(false);
@@ -194,7 +198,7 @@ function openConnected(
   reverse = false,
   placementSide?: ConnectionSide,
 ) {
-  store.selected = [sourceId];
+  store.setSelection([sourceId]);
   connectedDraft.value = {
     sourceId,
     viewId: store.view.id,
@@ -209,7 +213,7 @@ function openConnected(
 async function finishConnected(id: string) {
   const zoom = viewport.value.zoom;
   modal.value = "";
-  store.selected = [id];
+  store.setSelection([id]);
   await nextTick();
   await fitView({
     nodes: [id, connectedDraft.value?.sourceId ?? id],
@@ -225,9 +229,7 @@ async function finishConnected(id: string) {
 }
 async function openExploredView(id: string) {
   store.viewId = id;
-  store.selected = [];
-  selectedEdge.value = undefined;
-  selectedEdges.value = [];
+  store.setSelection();
   modal.value = "";
   await nextTick();
   await fitView({ padding: 0.2 });
@@ -274,7 +276,6 @@ const {
   canvasPane,
   viewport,
   nodes: () => nodes.value,
-  selectedEdge,
   notice,
   connectStart,
   connectMode,
@@ -292,15 +293,12 @@ const { nodes, displayNodes, edges } = useDiagramRendering(store, {
   showNestingLines,
   portEditing,
   snapToGrid,
-  selectedEdge,
-  selectedEdges,
   pendingConnection,
   previewType,
   connectMode,
   connectStart,
 });
-const { selectedNode, selectedElement, connection, relationship } =
-  useSelection(store, selectedEdge);
+const { selectedElement, relationship } = storeToRefs(store);
 async function safely(action: () => unknown) {
   store.error = "";
   try {
@@ -309,7 +307,7 @@ async function safely(action: () => unknown) {
     store.error = (e as Error).message;
   }
 }
-function apply(c: Command[]) {
+function apply(c: Parameters<typeof store.apply>[0]) {
   return safely(() => store.apply(c));
 }
 const contextMenu = ref<{
@@ -404,19 +402,10 @@ function openContext(
           y: (pane?.top ?? 0) + (pane?.height ?? 0) / 2,
         },
   );
-  if (target.kind === "node" && !store.selected.includes(target.id!)) {
-    store.selected = [target.id!];
-    selectedEdges.value = [];
-    selectedEdge.value = undefined;
-  }
-  if (target.kind === "edge" && !selectedEdges.value.includes(target.id!)) {
-    store.selected = [];
-    selectedEdges.value = [target.id!];
-    selectedEdge.value = target.id;
-  }
-  if (target.kind === "node" || target.kind === "edge")
-    selectedEdge.value =
-      target.kind === "edge" ? target.id : selectedEdges.value[0];
+  if (target.kind === "node" && !store.selected.includes(target.id!))
+    store.setSelection([target.id!]);
+  if (target.kind === "edge")
+    store.selectEdge(target.id!, store.selectedEdges.includes(target.id!));
   const actions: MenuAction[] = [];
   const item = (
     id: string,
@@ -441,9 +430,7 @@ function openContext(
   } else if (target.kind === "view") {
     const open = () => {
       store.viewId = target.id!;
-      store.selected = [];
-      selectedEdges.value = [];
-      selectedEdge.value = undefined;
+      store.setSelection();
       navigation.value = false;
     };
     item("open", "Open", open);
@@ -472,7 +459,7 @@ function openContext(
     });
   } else {
     const nodes = [...store.selected],
-      edges = [...selectedEdges.value];
+      edges = [...store.selectedEdges];
     const single = nodes.length + edges.length === 1;
     const node = single
       ? store.view.nodes.find((n) => n.id === nodes[0])
@@ -513,15 +500,11 @@ function openContext(
         );
       }
     }
-    const included = descendants(store.view, nodes);
-    const covered = new Set<string>(included);
-    let size = -1;
-    while (size !== covered.size) {
-      size = covered.size;
-      for (const c of store.view.connections)
-        if (covered.has(c.source) && covered.has(c.target)) covered.add(c.id);
-    }
-    if (nodes.length && edges.every((id) => covered.has(id))) {
+    const scope = copyScope(store.view, nodes);
+    if (
+      nodes.length &&
+      edges.every((id) => scope.connections.some((c) => c.id === id))
+    ) {
       item("copy", "Copy", copy, { separator: true, shortcut: "Ctrl/⌘ C" });
       item(
         "duplicate",
@@ -554,7 +537,7 @@ function openContext(
             ?.focus(),
         );
       });
-    const children = [...included].filter((id) => !nodes.includes(id)).length;
+    const children = scope.nodes.filter((n) => !nodes.includes(n.id)).length;
     item(
       "remove",
       children
@@ -698,7 +681,7 @@ function add(
     : undefined;
   void safely(async () => {
     await store.apply(commands);
-    store.selected = [node.id];
+    store.setSelection([node.id]);
     navigation.value = false;
     inspector.value = true;
     if (parent) requestNest([node.id], parent.id);
@@ -716,11 +699,18 @@ function addNote(kind: "note" | "group", position?: Point) {
     style: {},
   };
   void apply([{ type: "putOccurrence", viewId: store.view.id, node }]);
-  store.selected = [node.id];
+  store.setSelection([node.id]);
+}
+function selectCanvasObjects() {
+  store.setSelection(
+    getSelectedNodes.value
+      .filter((n) => n.type !== "connectionAnchor")
+      .map((n) => n.id),
+    getSelectedEdges.value.map((e) => e.id),
+  );
 }
 function select(id: string, shift = false) {
-  selectedEdge.value = undefined;
-  if (!shift) selectedEdges.value = [];
+  if (!shift && connectMode.value) store.selectedEdges = [];
   if (connectMode.value) {
     const node = store.view.nodes.find((n) => n.id === id);
     if (
@@ -748,7 +738,10 @@ function select(id: string, shift = false) {
     }
     return;
   }
-  store.selected = shift ? [...new Set([...store.selected, id])] : [id];
+  store.setSelection(
+    shift ? [...new Set([...store.selected, id])] : [id],
+    shift ? store.selectedEdges : [],
+  );
 }
 function paletteOver(event: DragEvent) {
   if (event.dataTransfer?.types.includes("application/x-archimate-element")) {
@@ -781,12 +774,11 @@ function dropElement(event: DragEvent) {
   }
 }
 function remove() {
-  const commands: Command[] = [
-    ...new Set([
-      ...selectedEdges.value,
-      ...(selectedEdge.value ? [selectedEdge.value] : []),
-    ]),
-  ].map((id) => ({ type: "removeConnection", viewId: store.view.id, id }));
+  const commands: Command[] = store.selectedEdges.map((id) => ({
+    type: "removeConnection",
+    viewId: store.view.id,
+    id,
+  }));
   commands.push(
     ...store.selected.map((id) => ({
       type: "removeOccurrence" as const,
@@ -795,9 +787,7 @@ function remove() {
     })),
   );
   const result = commands.length ? apply(commands) : Promise.resolve();
-  selectedEdges.value = [];
-  selectedEdge.value = undefined;
-  store.selected = [];
+  store.setSelection();
   return result;
 }
 
@@ -879,9 +869,7 @@ function renameOccurrence(id: string, name: string) {
 }
 function selectMode(mode: "all" | "similar" | "complete" | "neighbors") {
   const selection = selectionFor(store.view, store.model, store.selected, mode);
-  store.selected = selection.nodes;
-  selectedEdges.value = selection.edges;
-  selectedEdge.value = selection.edges[0];
+  store.setSelection(selection.nodes, selection.edges);
 }
 async function locateOccurrence(id: string, kind = "node") {
   let target =
@@ -909,15 +897,8 @@ async function locateOccurrence(id: string, kind = "node") {
       });
   }
   if (ancestors.length) await apply(ancestors);
-  if (kind === "connection") {
-    selectedEdge.value = id;
-    selectedEdges.value = [id];
-    store.selected = [];
-  } else {
-    store.selected = [id];
-    selectedEdge.value = undefined;
-    selectedEdges.value = [];
-  }
+  if (kind === "connection") store.selectEdge(id);
+  else store.setSelection([id]);
   await nextTick();
   fitView({ nodes: target ? [target] : [], padding: 0.4 });
 }
@@ -930,9 +911,6 @@ watch(
   () => store.view.id,
   (id, old) => {
     if (old && id !== old) viewHistory.value.push(old);
-    selectedEdges.value = [];
-    selectedEdge.value = undefined;
-    store.selected = [];
   },
 );
 const overviewBounds = computed(() => {
@@ -980,9 +958,6 @@ function locate(id: string, viewId?: string) {
     const c = v.connections.find((c) => c.id === id || c.relationshipId === id);
     if (c) {
       store.viewId = v.id;
-      store.selected = [];
-      selectedEdge.value = c.id;
-      selectedEdges.value = [c.id];
       modal.value = "";
       inspector.value = true;
       void nextTick(() => locateOccurrence(c.id, "connection"));
@@ -991,7 +966,6 @@ function locate(id: string, viewId?: string) {
     const n = v.nodes.find((n) => n.id === id || n.elementId === id);
     if (n) {
       store.viewId = v.id;
-      store.selected = [n.id];
       modal.value = "";
       void nextTick(() => locateOccurrence(n.id));
       return;
@@ -1009,14 +983,10 @@ async function newView() {
 }
 useEditorKeyboard(store, {
   modal,
-  selectedEdges,
   contextMenuOpen: () => !!contextMenu.value,
   connectionPending: () => !!pendingConnection.value,
-  hasSelectedNode: () => !!selectedNode.value,
   openContext,
-  openInspector: () => {
-    inspector.value = true;
-  },
+  renameSelection: () => showProperties(true),
   selectMode,
   apply,
   copy,
@@ -1068,15 +1038,14 @@ watch(modal, async (value, old) => {
 });
 const authorizeQuery = new URLSearchParams(location.search).get("authorize");
 onMounted(async () => {
-  await store.init();
-  await nextTick();
-  requestAnimationFrame(() => fitView({ padding: 0.3 }));
+  await store.loadSession();
   if (authorizeQuery) await workspace.loadConsent(authorizeQuery);
   else {
     const authError = new URLSearchParams(location.search).get("authError");
-    if (authError) {
+    if (authError || new URLSearchParams(location.search).has("cloud")) {
+      history.replaceState(history.state, "", location.pathname);
       await workspace.cloudDialog();
-      store.error = authError;
+      if (authError) store.error = authError;
     }
   }
 });
@@ -1136,29 +1105,20 @@ onMounted(async () => {
         <span>{{ theme === "dark" ? "Light mode" : "Dark mode" }}</span>
       </button>
       <button
-        id="mcp-server-button"
-        class="mcp-server-button"
-        :aria-expanded="mcpOpen"
-        aria-controls="mcp-connection"
-        @click="mcpOpen = !mcpOpen"
-      >
-        <Plug :size="17" />MCP server
-      </button>
-      <button
-        class="account quiet"
-        :aria-label="
-          store.session.email
-            ? 'Account and cloud projects'
-            : 'Sign in for cloud storage'
+        class="account"
+        :title="
+          store.session.email ||
+          'Save diagrams in the cloud and connect an MCP assistant'
         "
+        aria-haspopup="dialog"
         @click="cloudDialog"
       >
         <Cloud :size="17" /><span>{{
-          store.session.email ? "Account" : "Sign in"
+          store.session.email ? "Cloud & account" : "Sign in"
         }}</span>
       </button>
     </header>
-    <McpConnection v-model="mcpOpen" :inert="!!modal" />
+
     <div class="toolbar" :inert="!!modal">
       <div class="toolbar-group">
         <button
@@ -1241,12 +1201,6 @@ onMounted(async () => {
           Group selection
         </button>
       </div>
-      <button
-        class="primary save-cloud"
-        @click="store.session.email ? store.saveCloud() : cloudDialog()"
-      >
-        <Cloud :size="16" />Save to cloud
-      </button>
     </div>
     <div v-if="store.error" class="message error" role="alert">
       <span>{{ store.error }}</span><template v-if="store.conflict"
@@ -1338,7 +1292,7 @@ onMounted(async () => {
             :model="store.model"
             :view="store.view"
             :ids="store.selected"
-            :edge-ids="selectedEdges"
+            :edge-ids="store.selectedEdges"
             @change="apply"
             @select="selectMode"
             @locate="locateOccurrence"
@@ -1357,11 +1311,7 @@ onMounted(async () => {
             @click="
               openContext(
                 $event,
-                store.selected.length
-                  ? { kind: 'node', id: store.selected[0] }
-                  : selectedEdges.length
-                    ? { kind: 'edge', id: selectedEdges[0] }
-                    : { kind: 'pane' },
+                selectionTarget(store.selected, store.selectedEdges),
               )
             "
           >
@@ -1454,9 +1404,7 @@ onMounted(async () => {
             ({ event }) =>
               openContext(
                 event,
-                store.selected.length
-                  ? { kind: 'node', id: store.selected[0] }
-                  : { kind: 'pane' },
+                selectionTarget(store.selected, store.selectedEdges),
               )
           "
           @node-context-menu="
@@ -1479,33 +1427,18 @@ onMounted(async () => {
             'connecting-elements': connectMode,
           }"
           :edges="edges"
-          :snap-to-grid="snapToGrid"
+          :snap-to-grid="canvasReady && snapToGrid"
           @node-click="({ node, event }) => select(node.id, event.shiftKey)"
           @touch-node-select="select($event)"
           @node-double-click="({ node }) => openViewReference(node.id)"
-          @selection-end="
-            () => {
-              store.selected = getSelectedNodes
-                .filter((n) => n.type !== 'connectionAnchor')
-                .map((n) => n.id);
-              selectedEdges = getSelectedEdges.map((e) => e.id);
-            }
-          "
+          @selection-end="selectCanvasObjects"
           @edge-click="
             ({ edge, event }) => {
-              selectedEdge = edge.id;
-              selectedEdges = event.shiftKey
-                ? [...new Set([...selectedEdges, edge.id])]
-                : [edge.id];
-              if (!event.shiftKey) store.selected = [];
+              store.selectEdge(edge.id, event.shiftKey);
               inspector = true;
             }
           "
-          @pane-click="
-            store.selected = [];
-            selectedEdge = undefined;
-            selectedEdges = [];
-          "
+          @pane-click="store.setSelection()"
           @node-drag-start="cancelledNodeDrag = false"
           @node-drag="dragPreview"
           @node-drag-stop="drag"
@@ -1676,7 +1609,6 @@ onMounted(async () => {
         v-model:nesting-lines="showNestingLines"
         v-model:port-editing="portEditing"
         v-model:snap-to-grid="snapToGrid"
-        :selected-edge="selectedEdge"
         :apply="apply"
         :endpoint-name="endpointName"
         :request-nest="requestNest"
@@ -1782,7 +1714,7 @@ onMounted(async () => {
             @click="
               apply([{ type: 'deleteRelationship', id: relationship.id }]);
               modal = '';
-              selectedEdge = undefined;
+              store.setSelection();
             "
           >
             Delete relationship from model
@@ -1967,7 +1899,7 @@ onMounted(async () => {
                   confirmed: true,
                 },
               ]);
-              store.selected = [];
+              store.setSelection();
               modal = '';
             "
           >

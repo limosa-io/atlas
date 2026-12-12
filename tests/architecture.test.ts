@@ -317,3 +317,28 @@ it("routing reuses its warm worker and replaces it only when a pending route is 
     cancelRouting();
   }
 });
+
+it("lists only the owner's project summaries, newest first", () => {
+  const db = openDatabase(":memory:");
+  try {
+    const repo = repository(db);
+    db.exec(
+      "INSERT INTO accounts VALUES ('a','a@example.org'), ('b','b@example.org')",
+    );
+    const first = repo.create("a", sampleModel());
+    const second = repo.create("a", sampleModel());
+    repo.create("b", sampleModel());
+    db.prepare("UPDATE projects SET updated=1 WHERE id=?").run(first.id);
+    expect(repo.list("a")).toEqual([
+      {
+        id: second.id,
+        name: second.name,
+        revision: 1,
+        updated: second.updated,
+      },
+      { id: first.id, name: first.name, revision: 1, updated: 1 },
+    ]);
+  } finally {
+    db.close();
+  }
+});

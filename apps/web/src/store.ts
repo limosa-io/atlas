@@ -7,7 +7,8 @@ import {
 } from "../../../packages/core/src/commands.js";
 import { modelSchema, type Model } from "../../../packages/core/src/model.js";
 import { sampleModel } from "../../../packages/core/src/sample.js";
-import { cloudSync } from "./cloud-sync";
+import type { ProjectLocation } from "../../../packages/core/src/project.js";
+import { cloudSync, type Session } from "./cloud-sync";
 import { localProjects } from "./local-projects";
 import { disposeProcessing } from "./processing-client";
 import { cancelRouting, routeInWorker } from "./routing-client";
@@ -23,14 +24,47 @@ export const useEditor = defineStore("editor", () => {
   const error = ref("");
   const dirty = ref(false);
   const routingBusy = ref(false);
-  const cloud = ref<{ id: string; revision: number } | null>(null);
+  const cloud = ref<ProjectLocation | null>(null);
   const conflict = ref(false);
-  const session = ref<{ email: string | null; csrf?: string }>({ email: null });
+  const session = ref<Session>({ email: null });
   const historyTick = ref(0);
   const view = computed(
     () =>
       model.value.views.find((v) => v.id === viewId.value) ??
       model.value.views[0],
+  );
+  const selectedEdges = ref<string[]>([]);
+  function setSelection(nodes: string[] = [], edges: string[] = []) {
+    selected.value = nodes;
+    selectedEdges.value = edges;
+  }
+  function selectEdge(id: string, extend = false) {
+    // The first edge is the one shown in the inspector.
+    setSelection(
+      extend ? selected.value : [],
+      extend
+        ? [id, ...selectedEdges.value.filter((edge) => edge !== id)]
+        : [id],
+    );
+  }
+  watch(
+    () => view.value.id,
+    () => setSelection(),
+    { flush: "sync" },
+  );
+  const selectedNode = computed(() =>
+    view.value.nodes.find((n) => n.id === selected.value[0]),
+  );
+  const selectedElement = computed(() =>
+    model.value.elements.find((e) => e.id === selectedNode.value?.elementId),
+  );
+  const connection = computed(() =>
+    view.value.connections.find((c) => c.id === selectedEdges.value[0]),
+  );
+  const relationship = computed(() =>
+    model.value.relationships.find(
+      (r) => r.id === connection.value?.relationshipId,
+    ),
   );
   const canUndo = computed(() => {
     historyTick.value;
@@ -72,7 +106,10 @@ export const useEditor = defineStore("editor", () => {
       }
     });
     await persistence;
-    if (strict && failed) throw new Error("Save failed. Export your current model before opening an example.");
+    if (strict && failed)
+      throw new Error(
+        "Save failed. Export your current model before opening an example.",
+      );
   }
   function changed() {
     generation++;
@@ -105,38 +142,40 @@ export const useEditor = defineStore("editor", () => {
   });
   let editQueue = Promise.resolve();
   let editEpoch = 0;
-  function apply(commands: Command[]) {
-    const snapshot = plain(commands);
+  function enqueue(edit: () => void | Promise<void>) {
     const epoch = editEpoch;
     const run = editQueue.then(() => {
       if (epoch !== editEpoch) return;
-      return performApply(snapshot);
+      return edit();
     });
     editQueue = run.catch(() => {});
     return run;
   }
-  async function performApply(commands: Command[]) {
-    try {
-      const revision = generation;
-      const draft = applyCommands(plain(model.value), plain(commands));
-      status.value = "Routing connections…";
-      routingBusy.value = true;
-      const routed = await routeInWorker(draft);
-      if (revision !== generation)
-        throw Error("The model changed while routing. Retry the edit.");
-      // A geometry change and its accepted paths are one history operation.
-      model.value = history.apply([
-        ...plain(commands),
-        ...routed.views.map((view) => ({ type: "putView" as const, view })),
-      ]);
-      status.value = "Changes applied";
-      changed();
-    } catch (e) {
-      error.value = (e as Error).message;
-      throw e;
-    } finally {
-      routingBusy.value = false;
-    }
+  function apply(commands: Command[] | ((model: Model) => Command[])) {
+    const snapshot =
+      typeof commands === "function" ? commands : plain(commands);
+    return enqueue(async () => {
+      try {
+        const revision = generation;
+        const batch =
+          typeof snapshot === "function" ? snapshot(history.model) : snapshot;
+        const draft = applyCommands(history.model, batch);
+        status.value = "Routing connections…";
+        routingBusy.value = true;
+        const routed = await routeInWorker(draft);
+        if (revision !== generation)
+          throw Error("The model changed while routing. Retry the edit.");
+        // A geometry change and its accepted paths are one history operation.
+        model.value = history.commit(modelSchema.parse(routed));
+        status.value = "Changes applied";
+        changed();
+      } catch (e) {
+        error.value = (e as Error).message;
+        throw e;
+      } finally {
+        routingBusy.value = false;
+      }
+    });
   }
   function cancelPendingRouting() {
     editEpoch++;
@@ -148,24 +187,13 @@ export const useEditor = defineStore("editor", () => {
   watch(viewId, () => {
     if (routingBusy.value) cancelPendingRouting();
   });
-  function undo() {
-    editQueue = editQueue.then(() => {
-      model.value = history.undo();
+  function navigateHistory(direction: "undo" | "redo") {
+    return enqueue(() => {
+      model.value = history[direction]();
       changed();
     });
-    return editQueue;
   }
-  function redo() {
-    editQueue = editQueue.then(() => {
-      model.value = history.redo();
-      changed();
-    });
-    return editQueue;
-  }
-  function replace(
-    m: Model,
-    location: { id: string; revision: number } | null = null,
-  ) {
+  function replace(m: Model, location: ProjectLocation | null = null) {
     editEpoch++;
     cancelRouting();
     void persist();
@@ -178,18 +206,25 @@ export const useEditor = defineStore("editor", () => {
     cloud.value = location;
     dirty.value = false;
     conflict.value = false;
-    selected.value = [];
+    setSelection();
     if (!model.value.views.some((v) => v.id === viewId.value))
       viewId.value = model.value.views[0].id;
     historyTick.value++;
     void persist();
   }
-  async function init() {
+  function disconnectCloud() {
+    workspaceEpoch++;
+    sync.cancelScheduled();
+    cloud.value = null;
+    conflict.value = false;
+    return persist();
+  }
+  async function recover() {
     const initialGeneration = generation;
     try {
       const saved = await local.recover();
-      if (disposed) return;
-      if (saved && generation === initialGeneration) {
+      if (generation !== initialGeneration) return;
+      if (saved) {
         history.reset(
           plain(modelSchema.parse(saved.model)),
           saved.cloud?.revision,
@@ -200,13 +235,11 @@ export const useEditor = defineStore("editor", () => {
         conflict.value = !!saved.conflict;
         viewId.value = saved.viewId ?? model.value.views[0].id;
         historyTick.value++;
-      }
-      if (!saved) {
-        const initial = await routeInWorker(plain(model.value));
-        if (generation === initialGeneration) {
-          history.reset(initial);
-          model.value = history.model;
-        }
+      } else {
+        const initial = await routeInWorker(history.model);
+        if (generation !== initialGeneration) return;
+        history.reset(initial);
+        model.value = history.model;
       }
       status.value = "Saved on this device";
     } catch {
@@ -214,6 +247,8 @@ export const useEditor = defineStore("editor", () => {
         error.value =
           "Local recovery is unavailable. Export your work before closing this tab.";
     }
+  }
+  async function loadSession() {
     if (disposed) return;
     try {
       const currentSession = await api<typeof session.value>("/api/session");
@@ -232,6 +267,7 @@ export const useEditor = defineStore("editor", () => {
     await persist();
   }
   return {
+    disconnectCloud,
     routingBusy,
     cancelPendingRouting,
     listLocal,
@@ -240,6 +276,13 @@ export const useEditor = defineStore("editor", () => {
     viewId,
     view,
     selected,
+    selectedEdges,
+    selectedNode,
+    selectedElement,
+    connection,
+    relationship,
+    setSelection,
+    selectEdge,
     status,
     error,
     dirty,
@@ -249,11 +292,12 @@ export const useEditor = defineStore("editor", () => {
     canUndo,
     canRedo,
     apply,
-    undo,
-    redo,
+    undo: () => navigateHistory("undo"),
+    redo: () => navigateHistory("redo"),
     replace,
     persist,
-    init,
+    init: () => enqueue(recover),
+    loadSession,
     api,
     saveCloud,
     refreshRemote,

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { toRefs, type UnwrapRef } from "vue";
+import McpConnection from "./McpConnection.vue";
+import { ref, toRefs, type UnwrapRef } from "vue";
 import { uid } from "../../../packages/core/src/model.js";
 import { plain, useEditor } from "./store";
 import type { useWorkspace } from "./use-workspace";
@@ -21,6 +22,17 @@ const {
 const modal = defineModel<string>("modal", { required: true });
 const notice = defineModel<string>("notice", { required: true });
 const store = useEditor();
+const section = ref("Projects");
+const saving = ref(false);
+async function upload() {
+  saving.value = true;
+  try {
+    await store.saveCloud();
+    if (store.cloud && modal.value === "cloud") modal.value = "";
+  } finally {
+    saving.value = false;
+  }
+}
 </script>
 <template>
   <template v-if="modal === 'oauth-login'">
@@ -83,14 +95,17 @@ const store = useEditor();
     </button>
   </template>
 
-  <template v-if="modal === 'cloud'"
-    ><h2>
-      {{ store.session.email ? "Cloud projects" : "Sign in for cloud storage" }}
-    </h2>
-    <template v-if="!store.session.email"
-      ><p>
-        Keep editing local files without an account. Sign in to save projects
-        online and connect an MCP assistant.
+  <template v-if="modal === 'cloud'">
+    <p v-if="workspace.loadingCloud" role="status">Checking your account…</p>
+    <div v-else-if="!store.session.email" class="cloud-panel">
+      <h2>Sign in to Limosa Atlas</h2>
+      <p>
+        Save diagrams in the cloud to open them on other devices. Connect an
+        assistant through MCP and choose which cloud projects it can access.
+      </p>
+      <p>
+        You can keep editing locally without an account. Signing in won’t upload
+        your work.
       </p>
       <div class="provider-buttons">
         <a
@@ -122,84 +137,121 @@ const store = useEditor();
       <p v-if="workspace.loginMessage" role="status">
         {{ workspace.loginMessage }}
       </p>
-      <button @click="modal = ''">Cancel sign-in</button></template
-    ><template v-else
-      ><p>Signed in as {{ store.session.email }}</p>
-      <button
-        class="primary"
-        @click="
-          store.saveCloud();
-          modal = '';
-        "
-      >
-        Save current model to cloud</button
-      ><button
-        v-for="p in projects"
-        :key="p.id"
-        class="report-row"
-        @click="openCloud(p.id)"
-      >
-        {{ p.name }} <span>Revision {{ p.revision }}</span>
-      </button>
-      <h3>Connected assistants</h3>
-      <p v-if="!grants.length">No active MCP grants.</p>
-      <div v-for="g in grants" :key="g.id" class="report-row">
-        {{ g.name }} · {{ g.scope
-        }}<button
-          @click="
-            safely(async () => {
-              await store.api('/api/grants/' + g.id, {
-                method: 'DELETE',
-              });
-              grants = grants.filter((x) => x.id !== g.id);
-            })
-          "
+
+      <details>
+        <summary>MCP server setup</summary>
+        <McpConnection />
+      </details>
+    </div>
+    <div v-else class="cloud-panel">
+      <h2>Cloud &amp; account</h2>
+      <div class="identity">
+        <span
+          >Signed in as <strong>{{ store.session.email }}</strong></span
         >
-          Revoke
+        <button :disabled="saving" @click="workspace.signOut">Sign out</button>
+      </div>
+      <div class="sections">
+        <button
+          v-for="name in ['Projects', 'MCP', 'Account']"
+          :key="name"
+          :aria-pressed="section === name"
+          @click="section = name"
+        >
+          {{ name }}
         </button>
       </div>
-      <h3>Account</h3>
-      <div class="provider-buttons">
-        <a
-          href="/api/auth/google?link=true"
-          @click.prevent="signIn('google', true)"
-          >Link Google</a
-        ><a
-          href="/api/auth/microsoft?link=true"
-          @click.prevent="signIn('microsoft', true)"
-          >Link Microsoft</a
-        ><a
-          href="/api/auth/github?link=true"
-          @click.prevent="signIn('github', true)"
-          >Link GitHub</a
+      <template v-if="section === 'Projects'">
+        <h3>{{ store.model.name }}</h3>
+        <template v-if="!store.cloud">
+          <p>
+            This project is on this device. Save it to the cloud once and future
+            edits will sync automatically.
+          </p>
+          <button class="primary" :disabled="saving" @click="upload">
+            {{ saving ? "Saving…" : "Save to cloud" }}
+          </button>
+        </template>
+        <template v-else>
+          <p>Cloud revision {{ store.cloud.revision }} · {{ store.status }}</p>
+          <details>
+            <summary>Manage current project</summary>
+            <button
+              @click="
+                store.replace({ ...plain(store.model), id: uid() });
+                modal = '';
+              "
+            >
+              Keep a local copy
+            </button>
+            <button class="danger" @click="modal = 'delete-cloud'">
+              Delete cloud project…
+            </button>
+          </details>
+        </template>
+        <h3>Cloud projects</h3>
+        <p v-if="!projects.length && !store.error">
+          No projects saved in the cloud yet.
+        </p>
+        <button
+          v-for="p in projects"
+          :key="p.id"
+          class="report-row"
+          :disabled="saving || p.id === store.cloud?.id"
+          @click="openCloud(p.id)"
         >
-      </div>
-      <button
-        @click="
-          safely(async () => {
-            await store.api('/api/logout', { method: 'POST' });
-            store.session = { email: null };
-            store.cloud = null;
-            await store.persist();
-            modal = '';
-          })
-        "
-      >
-        Sign out</button
-      ><template v-if="store.cloud"
-        ><button
-          @click="
-            store.replace({ ...plain(store.model), id: uid() });
-            modal = '';
-          "
-        >
-          Keep a local copy</button
-        ><button class="danger" @click="modal = 'delete-cloud'">
-          Delete cloud project…
-        </button></template
-      ></template
-    ></template
-  >
+          {{ p.name }}
+          <span>{{
+            p.id === store.cloud?.id ? "Open" : "Revision " + p.revision
+          }}</span>
+        </button>
+      </template>
+      <template v-else-if="section === 'MCP'">
+        <McpConnection />
+        <h3>Connected assistants</h3>
+        <p v-if="!grants.length && !store.error">No assistants connected.</p>
+        <div v-for="g in grants" :key="g.id" class="report-row">
+          {{ g.name }} · {{ g.scope
+          }}<button
+            @click="
+              safely(async () => {
+                await store.api('/api/grants/' + g.id, {
+                  method: 'DELETE',
+                });
+                grants = grants.filter((x) => x.id !== g.id);
+              })
+            "
+          >
+            Revoke
+          </button>
+        </div>
+      </template>
+      <template v-else>
+        <h3>Sign-in methods</h3>
+        <p>Link another way to sign in to this account.</p>
+        <div class="provider-buttons">
+          <a
+            href="/api/auth/google?link=true"
+            @click.prevent="signIn('google', true)"
+            >Link Google</a
+          ><a
+            href="/api/auth/microsoft?link=true"
+            @click.prevent="signIn('microsoft', true)"
+            >Link Microsoft</a
+          ><a
+            href="/api/auth/github?link=true"
+            @click.prevent="signIn('github', true)"
+            >Link GitHub</a
+          >
+        </div>
+
+        <p>
+          Signing out keeps the current model on this device and stops syncing
+          it. To remove an assistant’s access, open MCP and choose Revoke.
+        </p>
+      </template>
+    </div>
+  </template>
   <template v-if="modal === 'delete-cloud'"
     ><h2>Delete cloud project?</h2>
     <p>
@@ -268,5 +320,61 @@ const store = useEditor();
 }
 .authorization-cancel {
   margin-top: 12px;
+}
+</style>
+
+<style scoped>
+.cloud-panel {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  font-size: 13px;
+}
+.identity,
+.sections {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.identity button {
+  flex-shrink: 0;
+}
+.sections {
+  margin: 20px 0;
+  border-bottom: 1px solid var(--border);
+  gap: 0;
+}
+.sections button {
+  flex: 1;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+  min-height: 42px;
+}
+.sections button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--active-ink);
+  background: var(--notice);
+}
+summary {
+  cursor: pointer;
+  color: var(--active-ink);
+  font-weight: 600;
+  padding: 12px 0;
+}
+details {
+  margin-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.cloud-panel .provider-buttons {
+  display: grid;
+  gap: 8px;
+}
+.cloud-panel .provider-buttons a {
+  justify-content: center;
+  min-height: 40px;
+}
+.cloud-panel form button {
+  width: 100%;
 }
 </style>

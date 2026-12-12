@@ -25,8 +25,6 @@ export function useDiagramRendering(
     showNestingLines: Ref<boolean>;
     portEditing: Ref<boolean>;
     snapToGrid: Ref<boolean>;
-    selectedEdge: Ref<string | undefined>;
-    selectedEdges: Ref<string[]>;
     pendingConnection: ReturnType<typeof useConnections>["pendingConnection"];
     previewType: Ref<string | undefined>;
     connectMode: Ref<boolean>;
@@ -40,8 +38,6 @@ export function useDiagramRendering(
     showNestingLines,
     portEditing,
     snapToGrid,
-    selectedEdge,
-    selectedEdges,
     pendingConnection,
     previewType,
     connectMode,
@@ -137,8 +133,11 @@ export function useDiagramRendering(
       const r = projection.value.relationships.get(c.relationshipId ?? "");
       return {
         ...base,
-        selected:
-          selectedEdge.value === c.id || selectedEdges.value.includes(c.id),
+        // Vue Flow merges updates by ID, so explicitly clear preview overrides.
+        class: "",
+        selectable: true,
+        focusable: true,
+        selected: store.selectedEdges.includes(c.id),
         // Visible handles follow accepted geometry; native updaters sit at side centres.
         updatable: false,
         zIndex: 10,

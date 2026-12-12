@@ -4,7 +4,6 @@ import {
   type Command,
 } from "../../../packages/core/src/commands.js";
 import type { Model, Point } from "../../../packages/core/src/model.js";
-import { placeCopiedCommands } from "./context-actions";
 import { plain } from "./snapshot";
 import type { useEditor } from "./store";
 export function useClipboard(
@@ -23,12 +22,13 @@ export function useClipboard(
   }
   function paste(position?: Point) {
     if (!clipboard) return;
-    let commands = copyOccurrences(
+    const commands = copyOccurrences(
       clipboard.model,
       clipboard.viewId,
       clipboard.ids,
+      false,
+      position,
     ).map((c) => ("viewId" in c ? { ...c, viewId: store.view.id } : c));
-    if (position) commands = placeCopiedCommands(commands, position);
     if (commands.length) void apply(commands);
   }
   function duplicate() {

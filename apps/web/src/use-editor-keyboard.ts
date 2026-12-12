@@ -1,20 +1,18 @@
-import { nextTick, onMounted, onUnmounted, type Ref } from "vue";
+import { onMounted, onUnmounted, type Ref } from "vue";
 import type { Command } from "../../../packages/core/src/commands.js";
 import { moveSelection } from "../../../packages/core/src/editor.js";
-import type { ContextTarget } from "./context-actions";
+import { selectionTarget, type ContextTarget } from "./context-actions";
 import { plain } from "./snapshot";
 import type { useEditor } from "./store";
 export function useEditorKeyboard(
   store: ReturnType<typeof useEditor>,
   options: {
     modal: Ref<string>;
-    selectedEdges: Ref<string[]>;
     contextMenuOpen: () => boolean;
     connectionPending: () => boolean;
-    hasSelectedNode: () => boolean;
     openContext: (event: KeyboardEvent, target: ContextTarget) => void;
     cancelInteractions: (event: KeyboardEvent) => void;
-    openInspector: () => void;
+    renameSelection: () => void;
     selectMode: (mode: "all") => void;
     apply: (commands: Command[]) => Promise<void>;
     copy: () => void;
@@ -25,13 +23,11 @@ export function useEditorKeyboard(
 ) {
   const {
     modal,
-    selectedEdges,
     contextMenuOpen,
     connectionPending,
-    hasSelectedNode,
     openContext,
     cancelInteractions,
-    openInspector,
+    renameSelection,
     selectMode,
     apply,
     copy,
@@ -57,11 +53,7 @@ export function useEditorKeyboard(
           ? { kind: "node", id: node.dataset.id }
           : edge
             ? { kind: "edge", id: edge.dataset.id }
-            : store.selected.length
-              ? { kind: "node", id: store.selected[0] }
-              : selectedEdges.value.length
-                ? { kind: "edge", id: selectedEdges.value[0] }
-                : { kind: "pane" },
+            : selectionTarget(store.selected, store.selectedEdges),
       );
       return;
     }
@@ -111,15 +103,9 @@ export function useEditorKeyboard(
       selectMode("all");
       return;
     }
-    if (e.key === "F2" && hasSelectedNode()) {
+    if (e.key === "F2" && store.selectedNode) {
       e.preventDefault();
-      openInspector();
-      nextTick(() => {
-        const input =
-          document.querySelector<HTMLInputElement>(".inspector input");
-        input?.focus();
-        input?.select();
-      });
+      renameSelection();
       return;
     }
     if (e.key.startsWith("Arrow") && store.selected.length) {

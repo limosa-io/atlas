@@ -8,7 +8,10 @@ export class History {
     public revision = 0,
   ) {}
   apply(commands: unknown) {
-    const next = applyCommands(this.model, commands);
+    return this.commit(applyCommands(this.model, commands));
+  }
+  /** Record an already validated command result, including any accepted routing. */
+  commit(next: Model) {
     this.past.push(this.model);
     if (this.past.length > 100) this.past.shift();
     this.future = [];

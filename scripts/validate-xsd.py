@@ -11,7 +11,7 @@ parser=etree.XMLParser(no_network=True,resolve_entities=False)
 parser.resolvers.add(LocalResolver())
 schema=etree.XMLSchema(etree.parse(str(base/'archimate3_Diagram.xsd'),parser))
 for file in sys.argv[1:]:
-    document=etree.parse(file,parser)
+    document=etree.parse(sys.stdin.buffer if file == "-" else file, parser)
     if document.docinfo.doctype:
         raise ValueError('DOCTYPE is not accepted')
     schema.assertValid(document)

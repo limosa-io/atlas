@@ -1,3 +1,4 @@
+import { savedModel } from "./recovery";
 import { instantiateExample } from "../../packages/examples/src/index";
 import { test, expect } from "@playwright/test";
 test("filter, open independent local copies and recover an example", async ({
@@ -49,31 +50,15 @@ test("routes the identity example before displaying and saving it", async ({
     path: `test-results/routed-identity-${test.info().project.name}.png`,
     fullPage: true,
   });
-  const saved = await page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
-    const result = await new Promise<any>((resolve, reject) => {
-      const r = db
-        .transaction("recovery")
-        .objectStore("recovery")
-        .get("active");
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
-    db.close();
-    return result;
-  });
-  const view = saved.model.views.find((v: any) => v.id === "overview");
+  const model = (await savedModel(page))!;
+  const view = model.views.find((v) => v.id === "overview")!;
   expect(view.connections).toHaveLength(
     instantiateExample("identity-and-access-management").views[0].connections
       .length,
   );
   for (const c of view.connections) {
-    expect(c.routing.status).toBe("ok");
-    expect(c.routing.resolved.length).toBeGreaterThanOrEqual(2);
+    expect(c.routing?.status).toBe("ok");
+    expect(c.routing?.resolved?.length).toBeGreaterThanOrEqual(2);
   }
   await page.reload();
   await expect(page.locator(".archi-node")).toHaveCount(
@@ -87,7 +72,6 @@ test("opens every distinct architecture and exposes its source context", async (
   test.setTimeout(120_000);
   const { examples } = await import("../../packages/examples/src/index");
   await page.goto("/");
-  await page.getByRole("button", { name: "Dismiss MCP message" }).click();
   for (const entry of examples) {
     await page.getByRole("button", { name: "Examples", exact: true }).click();
     await page.getByLabel("Search", { exact: true }).fill(entry.title);

@@ -1,27 +1,10 @@
+import { loadModel, savedModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fanFixture } from "../../fixtures/fan-routing.js";
-async function saved(page: any) {
-  return page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-    });
-    const model = await new Promise<any>((resolve) => {
-      const r = db
-        .transaction("recovery")
-        .objectStore("recovery")
-        .get("active");
-      r.onsuccess = () => resolve(r.result.model);
-    });
-    db.close();
-    return model;
-  });
-}
 test("move actual endpoints by dragging or click placement; cancel and undo preserve intent", async ({
   page,
 }, info) => {
   await page.goto("/");
-  await page.getByRole("button", { name: "Dismiss MCP message" }).click();
   await expect(page.locator(".archi-node")).toHaveCount(9);
   const model = fanFixture();
   model.views[0].connections[0].routing = {
@@ -31,24 +14,7 @@ test("move actual endpoints by dragging or click placement; cancel and undo pres
     source: { mode: "side", side: "right" },
     label: { t: 0.5, dx: 10, dy: 15 },
   };
-  await page.evaluate(async (model) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const t = db.transaction("recovery", "readwrite");
-      t.objectStore("recovery").put(
-        { model, viewId: "view", cloud: null, dirty: false },
-        "active",
-      );
-      t.oncomplete = () => resolve();
-      t.onerror = () => reject(t.error);
-    });
-    db.close();
-  }, model);
-  await page.reload();
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(4);
   const select = async () => {
     await page.locator(".vue-flow__edge").first().dispatchEvent("click");
@@ -80,17 +46,22 @@ test("move actual endpoints by dragging or click placement; cancel and undo pres
   });
   await page.mouse.up();
   await expect
-    .poll(async () => (await saved(page)).views[0].nodes[0].ports?.[0]?.side)
+    .poll(
+      async () => (await savedModel(page))!.views[0].nodes[0].ports?.[0]?.side,
+    )
     .toBe("top");
-  const moved = await saved(page);
-  expect(moved.views[0].connections[0].routing.mode).toBe("guided");
-  expect(moved.views[0].nodes[0].ports[0].offset).toBeCloseTo(0.3, 1);
-  expect(moved.views[0].connections[0].routing.target).toEqual({
+  const moved = (await savedModel(page))!;
+  expect(moved.views[0].connections[0].routing?.mode).toBe("guided");
+  expect(moved.views[0].nodes[0].ports?.[0].offset).toBeCloseTo(0.3, 1);
+  expect(moved.views[0].connections[0].routing?.target).toEqual({
     mode: "auto",
   });
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect
-    .poll(async () => (await saved(page)).views[0].nodes[0].ports?.length ?? 0)
+    .poll(
+      async () =>
+        (await savedModel(page))!.views[0].nodes[0].ports?.length ?? 0,
+    )
     .toBe(0);
   await select();
   const target = page.getByRole("button", {
@@ -101,7 +72,9 @@ test("move actual endpoints by dragging or click placement; cancel and undo pres
   else await target.click();
   await page.keyboard.press("Escape");
   await expect(page.locator(".endpoint-instruction")).toHaveCount(0);
-  expect((await saved(page)).views[0].connections[0].target).toBe("target-0");
+  expect((await savedModel(page))!.views[0].connections[0].target).toBe(
+    "target-0",
+  );
   const targetHandle = await target.boundingBox();
   const other = await page
     .locator('.vue-flow__node[data-id="target-1"]')
@@ -116,24 +89,34 @@ test("move actual endpoints by dragging or click placement; cancel and undo pres
   });
   await page.mouse.up();
   await expect
-    .poll(async () => (await saved(page)).views[0].connections[0].target)
+    .poll(async () => (await savedModel(page))!.views[0].connections[0].target)
     .toBe("target-1");
-  expect((await saved(page)).views[0].connections[0].routing.source).toEqual({
+  expect(
+    (await savedModel(page))!.views[0].connections[0].routing?.source,
+  ).toEqual({
     mode: "side",
     side: "right",
   });
-  const reconnected = (await saved(page)).views[0].connections[0];
-  expect(reconnected.routing.mode).toBe("automatic");
-  expect(reconnected.routing.points).toEqual([]);
-  expect(reconnected.routing.label).toEqual({ t: 0.5, dx: 10, dy: 15 });
+  const reconnected = (await savedModel(page))!.views[0].connections[0];
+  expect(reconnected.routing?.mode).toBe("automatic");
+  expect(reconnected.routing?.points).toEqual([]);
+  expect(reconnected.routing?.label).toEqual({ t: 0.5, dx: 10, dy: 15 });
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect
-    .poll(async () => (await saved(page)).views[0].connections[0].routing.mode)
+    .poll(
+      async () =>
+        (await savedModel(page))!.views[0].connections[0].routing?.mode,
+    )
     .toBe("guided");
-  expect((await saved(page)).views[0].connections[0].target).toBe("target-0");
+  expect((await savedModel(page))!.views[0].connections[0].target).toBe(
+    "target-0",
+  );
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await expect
-    .poll(async () => (await saved(page)).views[0].connections[0].routing.mode)
+    .poll(
+      async () =>
+        (await savedModel(page))!.views[0].connections[0].routing?.mode,
+    )
     .toBe("automatic");
   await page.reload();
   await expect(page.locator(".archi-node")).toHaveCount(4);

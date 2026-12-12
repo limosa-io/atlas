@@ -1,3 +1,4 @@
+import { loadModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fixture } from "../../fixtures/routing.js";
 
@@ -24,28 +25,9 @@ test("recovered red routes stay attached after a pointer drag", async ({
   };
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await page.evaluate(async (model) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const t = db.transaction("recovery", "readwrite");
-      t.objectStore("recovery").put(
-        { model, viewId: "view", cloud: null, dirty: false },
-        "active",
-      );
-      t.oncomplete = () => resolve();
-      t.onerror = () => reject(t.error);
-    });
-    db.close();
-    localStorage.setItem("atlas-theme", "dark");
-  }, model);
-  await page.reload();
+  await page.evaluate(() => localStorage.setItem("atlas-theme", "dark"));
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(3);
-  const dismiss = page.getByRole("button", { name: "Dismiss MCP message" });
-  if (await dismiss.isVisible()) await dismiss.click();
   const edge = page.locator(".vue-flow__edge-path#c");
   await expect(edge).toHaveCSS("stroke", "rgb(167, 53, 53)");
   const attached = () =>

@@ -127,7 +127,6 @@ function endTouch(event: TouchEvent) {
     selection-key-code="Shift"
     :elevate-nodes-on-select="false"
     :edge-updater-radius="10"
-    fit-view-on-init
     ><template #node-connectionAnchor><ConnectionAnchor /></template
     ><template #node-archimate="props"
       ><ArchiNode

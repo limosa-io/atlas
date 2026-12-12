@@ -127,7 +127,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
         class="view-open"
         @click="
           store.viewId = v.id;
-          store.selected = [];
+          store.setSelection();
           navigation = false;
         "
       >

@@ -1,3 +1,4 @@
+import { loadModel, savedModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { sampleModel } from "../../packages/core/src/sample.js";
 
@@ -17,39 +18,9 @@ test("auto layout optionally resets routing and undoes both changes together", a
     style: "polyline",
     points: [{ id: "pin", x: 400, y: 250 }],
   };
-  await page.evaluate(async (model) => {
-    const db = await new Promise<IDBDatabase>((resolve) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-    });
-    await new Promise<void>((resolve) => {
-      const t = db.transaction("recovery", "readwrite");
-      t.objectStore("recovery").put(
-        { model, viewId: model.views[0].id, cloud: null, dirty: false },
-        "active",
-      );
-      t.oncomplete = () => resolve();
-    });
-    db.close();
-  }, model);
-  await page.reload();
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  const savedView = () =>
-    page.evaluate(async () => {
-      const db = await new Promise<IDBDatabase>((resolve) => {
-        const r = indexedDB.open("archimate-ai", 1);
-        r.onsuccess = () => resolve(r.result);
-      });
-      const saved = await new Promise<any>((resolve) => {
-        const r = db
-          .transaction("recovery")
-          .objectStore("recovery")
-          .get("active");
-        r.onsuccess = () => resolve(r.result);
-      });
-      db.close();
-      return saved.model.views[0];
-    });
+  const savedView = async () => (await savedModel(page))!.views[0];
   const before = await savedView();
   const options = page.getByRole("button", {
     name: "Auto layout options",

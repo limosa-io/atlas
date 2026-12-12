@@ -1,15 +1,16 @@
 import { test, expect } from "@playwright/test";
 
-for (const finish of ["choose type", "dismiss", "escape"] as const) {
+for (const finish of [
+  "choose type",
+  "dismiss",
+  "escape",
+  "outside click",
+] as const) {
   test(`initial connection route stays fixed on ${finish}`, async ({
     page,
   }, info) => {
     await page.goto("/");
     await expect(page.locator(".archi-node")).toHaveCount(9);
-    const dismissMcp = page.getByRole("button", {
-      name: "Dismiss MCP message",
-    });
-    if (await dismissMcp.isVisible()) await dismissMcp.click();
     await page.getByRole("button", { name: "Connect", exact: true }).click();
     if (info.project.name === "mobile")
       await page
@@ -36,20 +37,29 @@ for (const finish of ["choose type", "dismiss", "escape"] as const) {
     // The middle component is an obstacle, so the accepted path must detour.
     expect((route!.match(/L/g) ?? []).length).toBeGreaterThan(1);
     if (finish === "choose type") {
-      await picker
-        .getByRole("button", { name: /^Composition/ })
-        .hover();
+      await picker.getByRole("button", { name: /^Composition/ }).hover();
       await expect(path).toHaveAttribute("d", route!);
       await page.screenshot({
         path: `test-results/initial-route-${info.project.name}.png`,
       });
-      await picker
-        .getByRole("button", { name: /^Composition/ })
-        .click();
+      await picker.getByRole("button", { name: /^Composition/ }).click();
     } else if (finish === "dismiss") {
       await picker
         .getByRole("button", { name: "Keep Association", exact: true })
         .click();
+    } else if (finish === "outside click") {
+      await picker.getByRole("button", { name: /^Flow/ }).focus();
+      await expect(path).toHaveCSS("stroke-dasharray", "6px, 4px");
+      const header = page.locator(".topbar");
+      const position = { x: 4, y: 4 };
+      if (info.project.name === "mobile") await header.tap({ position });
+      else await header.click({ position });
+      await expect(preview).toHaveCount(0);
+      const edge = page.locator(
+        `.vue-flow__edge[data-id="${id}"] .vue-flow__edge-path`,
+      );
+      await expect(edge).toHaveCSS("stroke-dasharray", "none");
+      await expect(edge).not.toHaveAttribute("marker-end", /.+/);
     } else {
       await page.keyboard.press("Escape");
     }

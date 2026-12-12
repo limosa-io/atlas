@@ -1,3 +1,4 @@
+import { loadModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fixture } from "../../fixtures/routing.js";
 
@@ -6,41 +7,19 @@ test("keeps selected arrowheads clear of endpoint bends", async ({
 }, info) => {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await page.evaluate(
-    async (model) => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const r = indexedDB.open("archimate-ai", 1);
-        r.onsuccess = () => resolve(r.result);
-        r.onerror = () => reject(r.error);
-      });
-      await new Promise<void>((resolve, reject) => {
-        const t = db.transaction("recovery", "readwrite");
-        t.objectStore("recovery").put(
-          { model, viewId: "view", cloud: null, dirty: false },
-          "active",
-        );
-        t.oncomplete = () => resolve();
-        t.onerror = () => reject(t.error);
-      });
-      db.close();
-    },
-    (() => {
-      const model = fixture();
-      model.relationships[0].type = "Realization";
-      model.views[0].nodes = model.views[0].nodes.slice(0, 2);
-      model.views[0].nodes[1].y = 350;
-      model.views[0].connections[0].routing = {
-        mode: "automatic",
-        style: "orthogonal",
-        points: [],
-        source: { mode: "side", side: "right" },
-        target: { mode: "side", side: "right" },
-      };
-      model.views[0].connections = model.views[0].connections.slice(0, 1);
-      return model;
-    })(),
-  );
-  await page.reload();
+  const model = fixture();
+  model.relationships[0].type = "Realization";
+  model.views[0].nodes = model.views[0].nodes.slice(0, 2);
+  model.views[0].nodes[1].y = 350;
+  model.views[0].connections[0].routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    points: [],
+    source: { mode: "side", side: "right" },
+    target: { mode: "side", side: "right" },
+  };
+  model.views[0].connections = model.views[0].connections.slice(0, 1);
+  await loadModel(page, model);
   await expect(page.locator(".archi-node")).toHaveCount(2);
   await page.locator(".vue-flow__edge").first().dispatchEvent("click");
   await page

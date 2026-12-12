@@ -248,7 +248,8 @@ test("denied browser storage leaves editing and file export available", async ({
 test("unconfigured sign-in reports an error without leaving the local model", async ({
   page,
 }) => {
-  await page.route("**/api/auth/google?format=json", (route) =>
+  await page.route("**/api/session", route => route.fulfill({json:{email:null}}));
+  await page.route("**/api/auth/google?format=json*", (route) =>
     route.fulfill({
       status: 503,
       contentType: "application/json",
@@ -259,7 +260,7 @@ test("unconfigured sign-in reports an error without leaving the local model", as
     }),
   );
   await page.goto("/");
-  await page.getByRole("button", { name: "Sign in for cloud storage" }).click();
+  await page.getByRole("button", { name: "Sign in", exact:true }).click();
   await page.getByRole("link", { name: "Continue with Google" }).click();
   await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
     "not configured",
@@ -707,7 +708,8 @@ test("dragging into a container offers nesting, and moving the container carries
     .getByRole("dialog")
     .getByRole("button", { name: "Visual frame", exact: true })
     .click();
-  await node("Frame").locator(".node-label").click();
+  // The child's quick-connect button can overlap the middle of the header.
+  await node("Frame").locator(".node-label").click({ position: { x: 25, y: 5 } });
   await page.getByRole("spinbutton", { name: /^width$/i }).fill("600");
   await page.getByRole("spinbutton", { name: /^width$/i }).press("Tab");
   await page.getByRole("spinbutton", { name: /^height$/i }).fill("380");

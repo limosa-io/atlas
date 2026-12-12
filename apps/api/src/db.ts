@@ -1,12 +1,9 @@
 import Database from "better-sqlite3";
-import { desc, eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { modelSchema, type Model } from "../../../packages/core/src/model.js";
 import type { ProjectSnapshot } from "../../../packages/core/src/project.js";
-import * as schema from "./schema.js";
 export interface MutationMetadata {
   actor: string;
   payload?: unknown;
@@ -48,7 +45,6 @@ export function openDatabase(path: string) {
   return db;
 }
 export function repository(db: Database.Database) {
-  const orm = drizzle(db, { schema });
   const get = (owner: string, id: string): ProjectSnapshot => {
     const row = db
       .prepare("SELECT * FROM projects WHERE id=? AND owner_id=?")
@@ -57,7 +53,19 @@ export function repository(db: Database.Database) {
     if (!row) throw new RepositoryError(404, "not-found", "Project not found.");
     return { ...row, model: JSON.parse(row.model) };
   };
-  const saveAssets = (projectId: string, model: Model) => {
+  const saveVersion = (
+    projectId: string,
+    revision: number,
+    model: Model,
+    json: string,
+    now: number,
+  ) => {
+    db.prepare("INSERT INTO versions VALUES(?,?,?,?)").run(
+      projectId,
+      revision,
+      json,
+      now,
+    );
     db.prepare("DELETE FROM assets WHERE project_id=?").run(projectId);
     const insert = db.prepare("INSERT INTO assets VALUES(?,?,?)");
     for (const [name, data] of Object.entries(model.source?.assets ?? {}))
@@ -66,6 +74,7 @@ export function repository(db: Database.Database) {
   const create = (owner: string, input: unknown) => {
     const model = modelSchema.parse(input),
       id = randomUUID(),
+      json = JSON.stringify(model),
       now = Date.now();
     db.transaction(() => {
       db.prepare("INSERT INTO projects VALUES(?,?,?,?,?,?)").run(
@@ -73,16 +82,10 @@ export function repository(db: Database.Database) {
         owner,
         model.name,
         1,
-        JSON.stringify(model),
+        json,
         now,
       );
-      saveAssets(id, model);
-      db.prepare("INSERT INTO versions VALUES(?,?,?,?)").run(
-        id,
-        1,
-        JSON.stringify(model),
-        now,
-      );
+      saveVersion(id, 1, model, json, now);
     })();
     return get(owner, id);
   };
@@ -115,13 +118,7 @@ export function repository(db: Database.Database) {
           "revision-conflict",
           "Project changed during the save.",
         );
-      saveAssets(id, model);
-      db.prepare("INSERT INTO versions VALUES(?,?,?,?)").run(
-        id,
-        revision + 1,
-        json,
-        now,
-      );
+      saveVersion(id, revision + 1, model, json, now);
       if (mutation.actor !== "browser")
         db.prepare("INSERT INTO mutations VALUES(?,?,?,?,?,?)").run(
           randomUUID(),
@@ -135,22 +132,15 @@ export function repository(db: Database.Database) {
     })();
   return {
     db,
-    orm,
     get,
     create,
     save,
     list: (owner: string) =>
-      orm
-        .select({
-          id: schema.projects.id,
-          name: schema.projects.name,
-          revision: schema.projects.revision,
-          updated: schema.projects.updated,
-        })
-        .from(schema.projects)
-        .where(eq(schema.projects.ownerId, owner))
-        .orderBy(desc(schema.projects.updated))
-        .all(),
+      db
+        .prepare(
+          "SELECT id, name, revision, updated FROM projects WHERE owner_id=? ORDER BY updated DESC",
+        )
+        .all(owner) as Omit<ProjectSnapshot, "model" | "owner_id">[],
     delete: (owner: string, id: string, revision: number) => {
       get(owner, id);
       if (

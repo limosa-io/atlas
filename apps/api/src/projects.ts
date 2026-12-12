@@ -5,11 +5,7 @@ import {
   type Command,
 } from "../../../packages/core/src/commands.js";
 import { emptyModel } from "../../../packages/core/src/model.js";
-import {
-  RepositoryError,
-  type MutationMetadata,
-  type Repository,
-} from "./db.js";
+import { RepositoryError, type Repository } from "./db.js";
 import { processModel } from "./processing.js";
 
 /** Owns project use cases; transports enforce their session/grant permissions. */
@@ -31,13 +27,7 @@ export function projectService(
   }
   return {
     create: repo.create,
-    replace: (
-      owner: string,
-      id: string,
-      revision: number,
-      model: unknown,
-      mutation?: MutationMetadata,
-    ) => repo.save(owner, id, revision, model, mutation),
+    replace: repo.save,
     async apply(
       owner: string,
       id: string,
@@ -62,16 +52,10 @@ export function projectService(
       name: string,
       actor: string,
     ) {
-      const project = repo.get(owner, id);
+      const project = current(owner, id, revision);
       const view = emptyModel().views[0];
       view.labels.en = name;
       const commands: Command[] = [{ type: "putView", view }];
-      if (project.revision !== revision)
-        throw new RepositoryError(
-          409,
-          "revision-conflict",
-          "A newer revision exists. Reload it or save your work as a copy.",
-        );
       return repo.save(
         owner,
         id,

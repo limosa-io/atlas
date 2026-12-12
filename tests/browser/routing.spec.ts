@@ -1,26 +1,10 @@
+import { loadModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fixture } from "../../fixtures/routing.js";
 async function seed(page: any) {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await page.evaluate(async (model: any) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const t = db.transaction("recovery", "readwrite");
-      t.objectStore("recovery").put(
-        { model, viewId: "view", cloud: null, dirty: false },
-        "active",
-      );
-      t.oncomplete = () => resolve();
-      t.onerror = () => reject(t.error);
-    });
-    db.close();
-  }, fixture());
-  await page.reload();
+  await loadModel(page, fixture());
   await expect(page.locator(".archi-node")).toHaveCount(3);
 }
 test("routing inspector preserves points, fixed attachments and undo across reload", async ({

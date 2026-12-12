@@ -1,27 +1,9 @@
+import { loadModel, savedModel } from "./recovery";
 import { sampleModel } from "../../packages/core/src/sample.js";
 import { test, expect, type Page } from "@playwright/test";
 async function start(page: Page) {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  const dismiss = page.getByRole("button", { name: "Dismiss MCP message" });
-  if (await dismiss.isVisible()) await dismiss.click();
-}
-async function saved(page: Page) {
-  return page.evaluate(async () => {
-    const db = await new Promise<IDBDatabase>((resolve) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-    });
-    const result = await new Promise<any>((resolve) => {
-      const r = db
-        .transaction("recovery")
-        .objectStore("recovery")
-        .get("active");
-      r.onsuccess = () => resolve(r.result?.model);
-    });
-    db.close();
-    return result;
-  });
 }
 async function openConnected(page: Page, mobile: boolean) {
   await page.getByRole("button", { name: "Connect", exact: true }).click();
@@ -71,17 +53,21 @@ test("create and connect is atomic, cancelable, reusable and persistent", async 
     .getByRole("button", { name: "Create connection", exact: true })
     .click();
   await expect(page.locator(".archi-node")).toHaveCount(10);
-  await expect.poll(async () => (await saved(page))?.elements.length).toBe(10);
+  await expect
+    .poll(async () => (await savedModel(page))?.elements.length)
+    .toBe(10);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".archi-node")).toHaveCount(9);
   await page.getByRole("button", { name: "Redo", exact: true }).click();
   await expect(page.locator(".archi-node")).toHaveCount(10);
-  await expect.poll(async () => (await saved(page))?.elements.length).toBe(10);
+  await expect
+    .poll(async () => (await savedModel(page))?.elements.length)
+    .toBe(10);
   await page.reload();
   await expect(page.locator(".archi-node")).toHaveCount(10);
   await openConnected(page, info.project.name === "mobile");
   await page.getByRole("button", { name: "Use existing", exact: true }).click();
-  const model = await saved(page);
+  const model = (await savedModel(page))!;
   await page
     .getByRole("radio", { name: "Customer · Business Actor", exact: true })
     .check();
@@ -91,9 +77,9 @@ test("create and connect is atomic, cancelable, reusable and persistent", async 
     .click();
   await expect(page.locator(".archi-node")).toHaveCount(11);
   await expect
-    .poll(async () => (await saved(page))?.views[0].nodes.length)
+    .poll(async () => (await savedModel(page))?.views[0].nodes.length)
     .toBe(11);
-  expect((await saved(page)).elements).toHaveLength(10);
+  expect((await savedModel(page))!.elements).toHaveLength(10);
 });
 test("exploration filters and saves a separate view without changing the model", async ({
   page,
@@ -139,8 +125,8 @@ test("exploration filters and saves a separate view without changing the model",
   await expect(page.locator(".canvas-heading")).toContainText(
     "Portal dependencies",
   );
-  await expect.poll(async () => (await saved(page))?.views.length).toBe(2);
-  const model = await saved(page);
+  await expect.poll(async () => (await savedModel(page))?.views.length).toBe(2);
+  const model = (await savedModel(page))!;
   expect(model.elements).toHaveLength(9);
   expect(model.relationships).toHaveLength(8);
   expect(model.views[0].nodes).toHaveLength(9);
@@ -206,23 +192,7 @@ test("validation assistance locates a relationship and repairs it without deleti
   await start(page);
   const fixture = sampleModel();
   fixture.relationships[0].type = "UnknownRelationship";
-  await page.evaluate(async (model) => {
-    const db = await new Promise<IDBDatabase>((resolve) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-    });
-    const tx = db.transaction("recovery", "readwrite");
-    tx.objectStore("recovery").put(
-      { model, viewId: model.views[0].id, cloud: null, dirty: false },
-      "active",
-    );
-    await new Promise<void>((resolve, reject) => {
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-    });
-    db.close();
-  }, fixture);
-  await page.reload();
+  await loadModel(page, fixture);
   await expect(page.locator(".archi-node")).toHaveCount(9);
   await page.getByRole("button", { name: "Analyze", exact: true }).click();
   const assistance = page.getByRole("region", { name: "Modeling assistance" });
@@ -263,14 +233,14 @@ test("validation assistance locates a relationship and repairs it without deleti
   );
   await page.getByRole("button", { name: "Close dialog" }).click();
   await expect
-    .poll(async () => (await saved(page))?.relationships[0].type)
+    .poll(async () => (await savedModel(page))?.relationships[0].type)
     .toBe("Association");
-  const model = await saved(page);
+  const model = (await savedModel(page))!;
   expect(model.relationships).toHaveLength(8);
   expect(model.elements).toHaveLength(9);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect
-    .poll(async () => (await saved(page))?.relationships[0].type)
+    .poll(async () => (await savedModel(page))?.relationships[0].type)
     .toBe("UnknownRelationship");
 });
 
@@ -348,7 +318,9 @@ test("visual palette defaults, custom names, search and direction remain usable"
   await expect(
     dialog.getByRole("button", { name: "Create connection" }),
   ).toBeEnabled();
-  await expect(dialog.locator('.connect-element svg[viewBox="0 0 28 24"]')).toHaveCount(1);
+  await expect(
+    dialog.locator('.connect-element svg[viewBox="0 0 28 24"]'),
+  ).toHaveCount(1);
   await expect(
     dialog.locator(".connect-relation .relationship-line-preview").first(),
   ).toBeVisible();

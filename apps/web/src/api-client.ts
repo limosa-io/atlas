@@ -14,7 +14,7 @@ export function apiClient(csrf: () => string | undefined) {
     const response = await fetch(path, {
       ...options,
       headers: {
-        "Content-Type": "application/json",
+        ...(options.body != null ? { "Content-Type": "application/json" } : {}),
         "x-csrf-token": csrf() ?? "",
         ...options.headers,
       },

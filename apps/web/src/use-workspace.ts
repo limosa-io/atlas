@@ -33,7 +33,7 @@ export function useWorkspace(
     authorizationRequest.value
       ? "/?authorize=" +
         encodeURIComponent(JSON.stringify(authorizationRequest.value))
-      : "/";
+      : "/?cloud=1";
   const projects = ref<ProjectSummary[]>([]),
     grants = ref<GrantSummary[]>([]);
   const consent = ref<Consent>(),
@@ -47,16 +47,42 @@ export function useWorkspace(
       if (epoch === navigationEpoch) location.assign(result.redirect);
     });
   }
+  const loadingCloud = ref(false);
   async function cloudDialog() {
+    if (loadingCloud.value) return;
+    modal.value = "cloud";
+    loginMessage.value = "";
+    projects.value = [];
+    grants.value = [];
+    loadingCloud.value = true;
+    try {
+      await safely(async () => {
+        store.session = await store.api<Session>("/api/session");
+        if (!store.session.email) return;
+        const [list, access] = await Promise.allSettled([
+          store.api<{ projects: ProjectSummary[] }>("/api/projects"),
+          store.api<GrantSummary[]>("/api/grants"),
+        ]);
+        if (list.status === "fulfilled") projects.value = list.value.projects;
+        if (access.status === "fulfilled") grants.value = access.value;
+        if (list.status === "rejected" || access.status === "rejected")
+          throw Error(
+            "Some cloud data could not load. Reopen Cloud & account to retry.",
+          );
+      });
+    } finally {
+      loadingCloud.value = false;
+    }
+  }
+  async function signOut() {
     await safely(async () => {
-      store.session = await store.api<Session>("/api/session");
-      if (store.session.email) {
-        projects.value = (
-          await store.api<{ projects: ProjectSummary[] }>("/api/projects")
-        ).projects;
-        grants.value = await store.api<GrantSummary[]>("/api/grants");
-      }
-      modal.value = "cloud";
+      await store.api("/api/logout", { method: "POST" });
+      store.session = { email: null };
+      await store.disconnectCloud();
+      projects.value = [];
+      grants.value = [];
+      email.value = "";
+      modal.value = "";
     });
   }
   async function openCloud(id: string) {
@@ -164,6 +190,8 @@ export function useWorkspace(
     consentProjects,
     signIn,
     cloudDialog,
+    loadingCloud,
+    signOut,
     openCloud,
     loadConsent,
   };

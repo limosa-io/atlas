@@ -6,8 +6,6 @@ test("Connect guides source and target selection and cancels without edits", asy
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
   // Close the unrelated assistant setup panel to use the mobile workspace.
-  const dismiss = page.getByRole("button", { name: "Dismiss MCP message" });
-  if (await dismiss.isVisible()) await dismiss.click();
   const connect = page.getByRole("button", { name: "Connect", exact: true });
   const guide = page.locator(".connection-guide");
   const source = page
@@ -79,8 +77,6 @@ test("selected element separates adding from connecting to an existing element",
 }, info) => {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  const dismiss = page.getByRole("button", { name: "Dismiss MCP message" });
-  if (await dismiss.isVisible()) await dismiss.click();
   if (info.project.name === "mobile")
     await page
       .getByRole("button", { name: "Fit diagram", exact: true })

@@ -57,7 +57,7 @@ Work with ArchiMate 3.2 concepts and exchange models using standard Model Exchan
 
 ## Cloud storage and MCP
 
-The optional Fastify backend provides authentication, SQLite project storage, scoped OAuth and MCP tools. Cloud uploads require **Save to cloud**. Revision checks detect conflicting edits.
+The optional Fastify backend provides authentication, SQLite project storage, scoped OAuth and MCP tools. **Sign in** opens the cloud projects panel after authentication. Choose **Save to cloud** to upload the current model and enable automatic syncing. Reopen **Cloud & account** to switch projects, manage MCP access, link sign-in methods or sign out. Signing out leaves the current model on the device and disconnects it from the cloud. Revision checks detect conflicting edits.
 
 The embedded MCP editor can view, inspect, rename and move model elements, and add application components. It shares the main editor’s diagram components and command validation, but exposes a smaller set of controls.
 

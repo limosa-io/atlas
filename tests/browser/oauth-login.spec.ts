@@ -89,7 +89,9 @@ test("signed-out MCP authorization shows login and returns cancellation to the c
   await expect(
     dialog.getByRole("button", { name: "Continue with Google" }),
   ).toBeVisible();
-  await expect(dialog.getByRole("button", { name: "Continue with GitHub" })).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Continue with GitHub" }),
+  ).toBeVisible();
   await expect(dialog.getByLabel("Email address")).toBeVisible();
   await expect(
     dialog.getByRole("button", { name: "Authorize selected access" }),
@@ -191,12 +193,42 @@ for (const action of ["escape", "close"] as const)
     await expect(page).toHaveURL(/error=access_denied/);
   });
 
-
-test("GitHub configuration error leaves the local editor and cancellation available", async ({ page, oauth }) => {
+test("GitHub configuration error leaves the local editor and cancellation available", async ({
+  page,
+  oauth,
+}) => {
   await page.goto("/oauth/authorize?" + new URLSearchParams(oauth.request));
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "Continue with GitHub" }).click();
-  await expect(dialog.getByRole("alert")).toContainText("github sign-in is not configured");
+  await expect(dialog.getByRole("alert")).toContainText(
+    "github sign-in is not configured",
+  );
   await dialog.getByRole("button", { name: "Cancel sign-in" }).click();
   await expect(page).toHaveURL(/error=access_denied/);
+});
+
+test("cloud account saves and signs out while retaining local work", async ({
+  page,
+  context,
+  oauth,
+}) => {
+  await context.addCookies([
+    { name: "session", value: "browser-session", url: "http://localhost:5183" },
+  ]);
+  await page.goto("/?cloud=1");
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await expect(page.getByText("owner@example.org")).toBeVisible();
+  await button("Save to cloud").click();
+  await expect(page.locator(".save-state")).toContainText("Cloud project");
+  await button("Cloud & account").click();
+  await expect(
+    page.getByRole("button", { name: /Architecture Revision/ }),
+  ).toBeVisible();
+  await button("Sign out").click();
+  await expect(button("Sign in")).toBeVisible();
+  expect(oauth.repo.db.prepare("SELECT * FROM sessions").all()).toHaveLength(0);
+  await page.reload();
+  await expect(page.locator(".save-state")).toContainText("Local project");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
 });

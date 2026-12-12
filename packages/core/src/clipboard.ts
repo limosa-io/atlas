@@ -1,26 +1,50 @@
 import type { Command } from "./command-execution.js";
 import { absolutePosition, descendants } from "./nesting.js";
-import { uid, type Model } from "./schemas.js";
+import { uid, type Model, type View, type Point } from "./schemas.js";
+/** Include nested objects and connections whose endpoints are both copied. */
+export function copyScope(view: View, ids: string[]) {
+  const included = descendants(view, ids);
+  const nodes = view.nodes.filter((n) => included.has(n.id));
+  const covered = new Set(nodes.map((n) => n.id));
+  let count = -1;
+  while (count !== covered.size) {
+    count = covered.size;
+    for (const c of view.connections)
+      if (covered.has(c.source) && covered.has(c.target)) covered.add(c.id);
+  }
+  return {
+    nodes,
+    connections: view.connections.filter((c) => covered.has(c.id)),
+  };
+}
+
 export function copyOccurrences(
   model: Model,
   viewId: string,
   ids: string[],
   duplicateElements = false,
-  offset = 32,
+  placement: number | Point = 32,
 ): Command[] {
   const view = model.views.find((v) => v.id === viewId)!;
-  const included = descendants(view, ids),
-    nodes = view.nodes.filter((n) => included.has(n.id));
-  const map = new Map(nodes.map((n) => [n.id, uid()]));
-  // Include a connector only after both visual endpoints are part of the copy.
-  let count = -1;
-  while (count !== map.size) {
-    count = map.size;
-    for (const c of view.connections)
-      if (!map.has(c.id) && map.has(c.source) && map.has(c.target))
-        map.set(c.id, uid());
-  }
-  const connections = view.connections.filter((c) => map.has(c.id));
+  const { nodes, connections } = copyScope(view, ids);
+  if (!nodes.length) return [];
+  const map = new Map(
+    [...nodes, ...connections].map((item) => [item.id, uid()]),
+  );
+  const roots = new Map(
+    nodes
+      .filter((n) => !n.parentId || !map.has(n.parentId))
+      .map((n) => [n.id, absolutePosition(view, n.id)]),
+  );
+  const origins = [...roots.values()];
+  const dx =
+    typeof placement === "number"
+      ? placement
+      : placement.x - Math.min(...origins.map((p) => p.x));
+  const dy =
+    typeof placement === "number"
+      ? placement
+      : placement.y - Math.min(...origins.map((p) => p.y));
   const concepts = new Map<string, string>();
   for (const n of nodes)
     if (n.elementId)
@@ -52,8 +76,7 @@ export function copyOccurrences(
         });
   }
   for (const n of nodes) {
-    const nested = n.parentId && map.has(n.parentId);
-    const pos = nested ? { x: n.x, y: n.y } : absolutePosition(view, n.id);
+    const root = roots.get(n.id);
     commands.push({
       type: "putOccurrence",
       viewId,
@@ -61,13 +84,13 @@ export function copyOccurrences(
         ...structuredClone(n),
         id: map.get(n.id)!,
         elementId: n.elementId ? concepts.get(n.elementId) : undefined,
-        parentId: nested ? map.get(n.parentId!) : undefined,
+        parentId: root ? undefined : map.get(n.parentId!),
         nestingRelationshipId:
-          nested && n.nestingRelationshipId
+          !root && n.nestingRelationshipId
             ? concepts.get(n.nestingRelationshipId)
             : undefined,
-        x: pos.x + (nested ? 0 : offset),
-        y: pos.y + (nested ? 0 : offset),
+        x: root ? root.x + dx : n.x,
+        y: root ? root.y + dy : n.y,
       },
     });
   }
@@ -84,16 +107,16 @@ export function copyOccurrences(
           ? concepts.get(c.relationshipId)
           : undefined,
         bendpoints: c.bendpoints.map((p) => ({
-          x: p.x + offset,
-          y: p.y + offset,
+          x: p.x + dx,
+          y: p.y + dy,
         })),
         routing: c.routing
           ? {
               ...structuredClone(c.routing),
               signature: undefined,
               resolved: c.routing.resolved?.map((p) => ({
-                x: p.x + offset,
-                y: p.y + offset,
+                x: p.x + dx,
+                y: p.y + dy,
               })),
               points: c.routing.points.map((p) => {
                 if (p.frameId && map.has(p.frameId))
@@ -105,8 +128,8 @@ export function copyOccurrences(
                   ...p,
                   id: uid(),
                   frameId: undefined,
-                  x: p.x + origin.x + offset,
-                  y: p.y + origin.y + offset,
+                  x: p.x + origin.x + dx,
+                  y: p.y + origin.y + dy,
                 };
               }),
             }

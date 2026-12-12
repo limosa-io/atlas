@@ -1,3 +1,4 @@
+import { loadModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { crossingFixture } from "../../fixtures/crossings.js";
 
@@ -6,24 +7,7 @@ test("crossings have transparent underpasses while remaining selectable", async 
 }, info) => {
   await page.goto("/");
   await expect(page.locator(".archi-node")).toHaveCount(9);
-  await page.evaluate(async (model) => {
-    const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const r = indexedDB.open("archimate-ai", 1);
-      r.onsuccess = () => resolve(r.result);
-      r.onerror = () => reject(r.error);
-    });
-    await new Promise<void>((resolve, reject) => {
-      const t = db.transaction("recovery", "readwrite");
-      t.objectStore("recovery").put(
-        { model, viewId: "view", cloud: null, dirty: false },
-        "active",
-      );
-      t.oncomplete = () => resolve();
-      t.onerror = () => reject(t.error);
-    });
-    db.close();
-  }, crossingFixture(true));
-  await page.reload();
+  await loadModel(page, crossingFixture(true));
   await expect(page.locator(".archi-node")).toHaveCount(4);
   const under = page.locator(".vue-flow__edge-path#c");
   await expect(under).toHaveAttribute("mask", "url(#c-crossings)");
@@ -50,7 +34,6 @@ test("crossings have transparent underpasses while remaining selectable", async 
   await expect(page.locator('.vue-flow__edge[data-id="c"]')).toHaveClass(
     /selected/,
   );
-  await page.getByRole("button", { name: "Dismiss MCP message" }).click();
   await page.locator(".vue-flow__pane").dispatchEvent("click");
   await page.screenshot({
     path: `test-results/crossings-${info.project.name}-light.png`,
@@ -61,8 +44,6 @@ test("crossings have transparent underpasses while remaining selectable", async 
   });
   await page.reload();
   await expect(under).toHaveAttribute("mask", "url(#c-crossings)");
-  const dismiss = page.getByRole("button", { name: "Dismiss MCP message" });
-  if (await dismiss.isVisible()) await dismiss.click();
   await page.screenshot({
     path: `test-results/crossings-${info.project.name}-dark.png`,
     fullPage: true,

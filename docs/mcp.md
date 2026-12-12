@@ -36,11 +36,9 @@ Local-only projects are never listed. Cloud projects remain accessible while the
 
 The browser suite uses a protocol-level host simulator to check initialization and revision-checked edits. A real ChatGPT/Claude host integration remains a deployment acceptance check.
 
-The editor's **MCP server** button shows the current site's `/mcp` URL with a
-**Copy URL** action, available without signing in. The connection message appears
-on first use; dismissing it is remembered in this browser. The header button
-reopens it at any time. Copying the URL does not upload a model or grant access:
-assistants use OAuth and explicitly authorized cloud projects.
+Open **Sign in → MCP server setup** to copy the site’s `/mcp` URL before signing in.
+Once signed in, open **Cloud & account → MCP** to copy the URL or revoke an assistant’s access.
+Copying the URL grants no access. Each assistant needs OAuth approval for the projects you select.
 
 ## Agent modeling workflow
 

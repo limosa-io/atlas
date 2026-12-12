@@ -46,7 +46,6 @@ export function useConnections(
     canvasPane: Ref<HTMLElement | undefined>;
     viewport: Ref<ViewportTransform>;
     nodes: () => Node[];
-    selectedEdge: Ref<string | undefined>;
     notice: Ref<string>;
     connectStart: Ref<string | undefined>;
     connectMode: Ref<boolean>;
@@ -67,7 +66,6 @@ export function useConnections(
     canvasPane,
     viewport,
     nodes,
-    selectedEdge,
     notice,
     connectStart,
     connectMode,
@@ -256,8 +254,7 @@ export function useConnections(
         ...preparations,
         commands.at(-1)!,
       ]);
-      selectedEdge.value = edge.id;
-      store.selected = [];
+      store.selectEdge(edge.id);
     });
   }
   async function moveEndpoint(
@@ -543,7 +540,17 @@ export function useConnections(
     },
   );
 
+  function dismissOutsidePicker(event: PointerEvent) {
+    if (
+      pendingConnection.value &&
+      event.target instanceof Element &&
+      !event.target.closest(".relationship-picker")
+    )
+      pendingConnection.value = undefined;
+  }
+
   onMounted(() => {
+    window.addEventListener("pointerdown", dismissOutsidePicker, true);
     watch(
       [pendingConnection, viewport, nodes],
       () => {
@@ -567,6 +574,7 @@ export function useConnections(
     if (canvasPane.value) paneObserver.observe(canvasPane.value);
   });
   onUnmounted(() => {
+    window.removeEventListener("pointerdown", dismissOutsidePicker, true);
     paneObserver?.disconnect();
     cancelAnimationFrame(pickerFrame);
   });

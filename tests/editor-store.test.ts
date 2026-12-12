@@ -134,6 +134,7 @@ it("does not replace a newly opened project with delayed recovery", async () => 
       }),
   );
   const init = store.init();
+  await Promise.resolve();
   const next = sampleModel();
   next.name = "Opened while loading";
   store.replace(next);
@@ -158,9 +159,86 @@ it("does not start polling when recovery resolves after store disposal", async (
       }),
   );
   const init = store.init();
+  await Promise.resolve();
   store.$dispose();
   recover(undefined);
   await init;
+  await store.loadSession();
   expect(fetch).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("uses the same edge selection for inspection and editing, and clears it on replacement", () => {
+  const [first, second] = store.view.connections;
+  const node = store.view.nodes[0];
+  store.setSelection([node.id], [first.id]);
+  store.selectEdge(second.id, true);
+  store.selectEdge(second.id, true);
+  expect(store.selectedEdges).toEqual([second.id, first.id]);
+  expect(store.connection?.id).toBe(second.id);
+  expect(store.relationship?.id).toBe(second.relationshipId);
+  expect(store.selectedNode?.id).toBe(node.id);
+  store.replace(sampleModel());
+  expect(store.selected).toEqual([]);
+  expect(store.selectedEdges).toEqual([]);
+  expect(store.connection).toBeUndefined();
+});
+
+it("discards queued history actions when replacing the workspace", async () => {
+  await store.apply([{ type: "renameModel", name: "Old workspace" }]);
+  const undo = store.undo();
+  store.replace(sampleModel());
+  await undo;
+  expect(store.dirty).toBe(false);
+  expect(store.canRedo).toBe(false);
+});
+
+it("rejects malformed routed geometry without adding a history entry", async () => {
+  mocks.route.mockImplementationOnce(async (model: Model) => {
+    model.views[0].nodes[0].x = NaN;
+    return model;
+  });
+  const original = store.model.name;
+  await expect(
+    store.apply([{ type: "renameModel", name: "Bad geometry" }]),
+  ).rejects.toThrow();
+  expect(store.model.name).toBe(original);
+  expect(store.canUndo).toBe(false);
+});
+
+it("finishes startup routing before applying an early edit", async () => {
+  let finish!: () => void;
+  mocks.route.mockImplementationOnce(
+    (model: Model) =>
+      new Promise<Model>((resolve) => {
+        finish = () => resolve(structuredClone(model));
+      }),
+  );
+  const init = store.init();
+  const edit = store.apply([{ type: "renameModel", name: "First edit" }]);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(mocks.route).toHaveBeenCalledTimes(1);
+  finish();
+  await Promise.all([init, edit]);
+  expect(store.model.name).toBe("First edit");
+  expect(store.error).toBe("");
+  expect(store.canUndo).toBe(true);
+});
+
+it("builds queued field edits against the previous accepted result", async () => {
+  const change = (key: "width" | "height", value: number) =>
+    store.apply((model) => {
+      const view = model.views[0];
+      return [
+        {
+          type: "putOccurrence",
+          viewId: view.id,
+          node: { ...view.nodes[0], [key]: value },
+        },
+      ];
+    });
+  await Promise.all([change("width", 600), change("height", 380)]);
+  expect(store.view.nodes[0]).toMatchObject({ width: 600, height: 380 });
+  await store.undo();
+  expect(store.view.nodes[0]).toMatchObject({ width: 600, height: 84 });
 });

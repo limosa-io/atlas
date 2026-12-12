@@ -80,7 +80,7 @@ export function useNesting(
           type,
         ),
       ]);
-      store.selected = [...request.ids];
+      store.setSelection([...request.ids]);
       modal.value = "";
       pendingNest.value = undefined;
     });

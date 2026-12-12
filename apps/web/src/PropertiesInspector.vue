@@ -9,11 +9,8 @@ import {
   Trash2,
   X,
 } from "lucide-vue-next";
-import { computed, onBeforeUnmount, ref, toRef, watch } from "vue";
-import {
-  reconnectRelationship,
-  type Command,
-} from "../../../packages/core/src/commands.js";
+import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { reconnectRelationship } from "../../../packages/core/src/commands.js";
 import {
   humanize,
   label,
@@ -31,7 +28,7 @@ import ViewpointGuide from "./ViewpointGuide.vue";
 import PortInspector from "./PortInspector.vue";
 import RoutingInspector from "./RoutingInspector.vue";
 import { plain, useEditor } from "./store";
-import { useSelection } from "./use-selection";
+import { storeToRefs } from "pinia";
 const store = useEditor();
 const inspector = defineModel<boolean>("open", { required: true });
 const showNestingLines = defineModel<boolean>("nestingLines", {
@@ -40,8 +37,7 @@ const showNestingLines = defineModel<boolean>("nestingLines", {
 const portEditing = defineModel<boolean>("portEditing", { required: true });
 const snapToGrid = defineModel<boolean>("snapToGrid", { required: true });
 const props = defineProps<{
-  selectedEdge?: string;
-  apply: (commands: Command[]) => Promise<void>;
+  apply: typeof store.apply;
   endpointName: (id: string) => string;
   requestNest: (ids: string[], parentId?: string) => void;
   openViewReference: (id: string) => void;
@@ -58,7 +54,15 @@ const emit = defineEmits<{
   relationshipLabelPreview: [draft: { id: string; value: string } | undefined];
 }>();
 const { selectedNode, selectedElement, connection, relationship } =
-  useSelection(store, toRef(props, "selectedEdge"));
+  storeToRefs(store);
+function locateElement(view: typeof store.view) {
+  const occurrence = view.nodes.find(
+    (n) => n.elementId === selectedElement.value?.id,
+  );
+  if (!occurrence) return;
+  store.viewId = view.id;
+  store.setSelection([occurrence.id]);
+}
 const apply = props.apply;
 let labelDraft: { id: string; value: string } | undefined;
 function previewRelationshipLabel(value: string) {
@@ -129,28 +133,23 @@ function setDocumentation(value: string) {
     ]);
 }
 function setGeometry(key: "x" | "y" | "width" | "height", value: string) {
-  if (selectedNode.value)
-    void apply([
-      {
-        type: "putOccurrence",
-        viewId: store.view.id,
-        node: {
-          ...plain(selectedNode.value),
-          [key]:
-            key === "width" || key === "height"
-              ? Math.max(
-                  Number(value),
-                  ...store.view.nodes
-                    .filter((c) => c.parentId === selectedNode.value!.id)
-                    .map(
-                      (c) =>
-                        (key === "width" ? c.x + c.width : c.y + c.height) + 24,
-                    ),
-                )
-              : Number(value),
-        },
-      },
-    ]);
+  const id = selectedNode.value?.id;
+  const viewId = store.view.id;
+  if (!id) return;
+  // Resolve the node after earlier field edits have finished routing.
+  void apply((model) => {
+    const view = model.views.find((v) => v.id === viewId);
+    const node = view?.nodes.find((n) => n.id === id);
+    if (!view || !node) throw Error("The selected object no longer exists.");
+    let size = Number(value);
+    if (key === "width" || key === "height") {
+      const axis = key === "width" ? "x" : "y";
+      for (const child of view.nodes)
+        if (child.parentId === id)
+          size = Math.max(size, child[axis] + child[key] + 24);
+    }
+    return [{ type: "putOccurrence", viewId, node: { ...node, [key]: size } }];
+  });
 }
 async function addProperty() {
   if (!selectedElement.value || !propertyName.value.trim()) return;
@@ -320,7 +319,7 @@ const parentChoices = computed(() =>
           )"
           :key="child.id"
           class="usage-link"
-          @click="store.selected = [child.id]"
+          @click="store.setSelection([child.id])"
         >
           {{ endpointName(child.id) }}
         </button>
@@ -333,7 +332,7 @@ const parentChoices = computed(() =>
                 selectedNode!.id,
               ),
             );
-            store.selected = [];
+            store.setSelection();
           "
         >
           Dissolve container in view
@@ -410,12 +409,7 @@ const parentChoices = computed(() =>
           class="usage-link"
           v-for="v in elementViews"
           :key="v.id"
-          @click="
-            store.viewId = v.id;
-            store.selected = [
-              v.nodes.find((n) => n.elementId === selectedElement!.id)!.id,
-            ];
-          "
+          @click="locateElement(v)"
         >
           <LayoutGrid :size="14" />{{ label(v) }}</button
         ><button @click="analysis(selectedElement.id)">
