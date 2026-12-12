@@ -777,7 +777,129 @@ export function reduceCrossings(view: View) {
     reroutePairs(eligible, lines, boxes);
     optimizeGroup(eligible, lines, boxes);
   }
+  straightenFacing(eligible, lines, boxes);
   simplifyRoutes(eligible, lines, boxes);
+}
+
+// Allocate facing connectors together. A side shared with an extra incoming
+// line often has tighter spacing than the opposite side. Moving one endpoint
+// at a time cannot use the spare space held by the other parallel lines.
+function straightenFacing(eligible: Line[], lines: Line[], boxes: Box[]) {
+  const byId = new Map(boxes.map((box) => [box.id, box]));
+  type Lane = { line: Line; low: number; high: number; ideal: number };
+  const groups = new Map<string, { axis: "x" | "y"; lanes: Lane[] }>();
+  for (const line of eligible) {
+    const { edge, points } = line;
+    const a = points[0],
+      b = points.at(-1)!;
+    const horizontal = a.y === points[1].y;
+    const along = horizontal ? "x" : "y";
+    const axis = horizontal ? "y" : "x";
+    const delta = b[along] - a[along];
+    if (
+      Math.abs(delta) < markerClearance ||
+      b[axis] !== points.at(-2)![axis] ||
+      (points[1][along] - a[along]) * delta <= 0 ||
+      (b[along] - points.at(-2)![along]) * delta <= 0
+    )
+      continue;
+    const range = (end: "source" | "target", p: Point) => {
+      if (edge.routing![end]?.mode === "port") return [p[axis], p[axis]];
+      const box = byId.get(edge[end])!;
+      const span = horizontal ? box.height : box.width;
+      const margin = Math.min(16, span / 4);
+      return [box[axis] + margin, box[axis] + span - margin];
+    };
+    const source = range("source", a),
+      target = range("target", b);
+    const low = Math.max(source[0], target[0]),
+      high = Math.min(source[1], target[1]);
+    if (low > high) continue;
+    const key = JSON.stringify(
+      delta > 0
+        ? [edge.source, edge.target, axis]
+        : [edge.target, edge.source, axis],
+    );
+    const group = groups.get(key) ?? { axis, lanes: [] };
+    group.lanes.push({
+      line,
+      low,
+      high,
+      ideal: Math.max(low, Math.min(high, (a[axis] + b[axis]) / 2)),
+    });
+    groups.set(key, group);
+  }
+  for (const { axis, lanes } of groups.values()) {
+    if (!lanes.some(({ line }) => line.points.length > 2)) continue;
+    const members = new Set(lanes.map((l) => l.line));
+    const others = lines.filter((line) => !members.has(line));
+    const along = axis === "y" ? "x" : "y";
+    // Preserve the order and clearance of unrelated endpoints on both faces.
+    for (const lane of lanes) {
+      for (const end of ["source", "target"] as const) {
+        const id = lane.line.edge[end];
+        const p = lane.line.points.at(end === "source" ? 0 : -1)!;
+        for (const other of others) {
+          for (const side of ["source", "target"] as const) {
+            if (other.edge[side] !== id) continue;
+            const q = other.points.at(side === "source" ? 0 : -1)!;
+            if (q[along] !== p[along]) continue;
+            const gap = Math.min(24, Math.abs(p[axis] - q[axis]));
+            if (q[axis] < p[axis]) lane.low = Math.max(lane.low, q[axis] + gap);
+            else lane.high = Math.min(lane.high, q[axis] - gap);
+          }
+        }
+      }
+    }
+    lanes.sort(
+      (a, b) =>
+        a.ideal - b.ideal || a.line.edge.id.localeCompare(b.line.edge.id),
+    );
+    // Propagate the latest possible positions backwards, then place each
+    // line as close to its old midpoint as the remaining space permits.
+    const allowed = lanes.reduce(
+      (n, l) => n + crossings(l.line, others, undefined, true),
+      0,
+    );
+    for (const gap of [24, 22, 20, 18, 16, 14, 12]) {
+      const limits = lanes.map((l) => l.high);
+      for (let i = limits.length - 2; i >= 0; i--)
+        limits[i] = Math.min(limits[i], limits[i + 1] - gap);
+      let last = -Infinity;
+      const paths: Point[][] = [];
+      let hits = 0;
+      for (const [i, lane] of lanes.entries()) {
+        const low = Math.max(last + gap, lane.low);
+        if (low > limits[i]) break;
+        last = Math.max(low, Math.min(limits[i], lane.ideal));
+        const { points, edge } = lane.line;
+        const path = [
+          { ...points[0], [axis]: last },
+          { ...points.at(-1)!, [axis]: last },
+        ];
+        if (
+          boxes.some(
+            (box) =>
+              box.id !== edge.source &&
+              box.id !== edge.target &&
+              crosses(path[0], path[1], box, markerClearance),
+          )
+        )
+          break;
+        for (const other of others) {
+          hits += intersections(path, other.points, "candidate");
+          if (hits > allowed) break;
+        }
+        if (hits > allowed) break;
+        paths.push(path);
+      }
+      if (paths.length === lanes.length) {
+        lanes.forEach(({ line }, i) => accept(line, paths[i]));
+        break;
+      }
+      if (lanes.length === 1) break;
+    }
+  }
 }
 
 // Crossings alone leave even an isolated dogleg untouched. Allow ties on

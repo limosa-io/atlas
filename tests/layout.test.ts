@@ -122,6 +122,32 @@ it("optionally resets all connection routing without mutating the source", async
     before.connections[0].routing?.points,
   );
   expect(preserved.connections.slice(1)).toEqual(before.connections.slice(1));
+  const kept = await processOperation(
+    {
+      type: "layout",
+      view,
+      strategy: "grid",
+      automaticRouting: true,
+      preservePoints: true,
+    },
+    { layoutEngine: () => engine },
+  );
+  for (const [i, edge] of kept.connections.slice(0, 2).entries()) {
+    const original = before.connections[i].routing!;
+    expect(edge.routing).toMatchObject({
+      mode: original.mode,
+      style: original.style,
+      points: original.points,
+      source: { mode: "auto" },
+      target: { mode: "auto" },
+    });
+    expect(edge.routing?.resolved).toBeUndefined();
+    expect(edge.routing?.signature).toBeUndefined();
+  }
+  expect(kept.connections[2].routing).toMatchObject({
+    mode: "manual",
+    points: [{ x: 40, y: 60 }],
+  });
   const reset = await processOperation(
     { type: "layout", view, strategy: "grid", automaticRouting: true },
     { layoutEngine: () => engine },
@@ -142,7 +168,6 @@ it("optionally resets all connection routing without mutating the source", async
   }
   expect(reset.connections[0].routing).toMatchObject({
     style: "orthogonal",
-
     label: before.connections[0].routing!.label,
     containerPolicy: "avoid",
   });

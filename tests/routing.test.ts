@@ -26,7 +26,11 @@ import { viewSvg } from "../apps/web/src/export.js";
 beforeAll(() => initializeRouter());
 import { sampleModel } from "../packages/core/src/sample.js";
 import { layoutView } from "../packages/core/src/layout.js";
-import { fixture, shortJogFixture } from "../fixtures/routing.js";
+import {
+  fixture,
+  parallelLaneFixture,
+  shortJogFixture,
+} from "../fixtures/routing.js";
 
 it.each(["grid", "archimate"] as const)(
   "routes the sample across narrow %s layout gaps",
@@ -783,4 +787,78 @@ it("changes the free end to save a bend while keeping a named source port", () =
   expect(attachmentPoint(fixed, fixed.connections[0], "target").side).toBe(
     "left",
   );
+});
+
+it.each([false, true])(
+  "aligns three parallel lanes beside a fourth turn (vertical %s)",
+  (vertical) => {
+    const view = parallelLaneFixture(vertical).views[0];
+    const result = routeView(view);
+    const axis = vertical ? "x" : "y";
+    const lanes = result.connections.slice(0, 3);
+    for (const edge of lanes) {
+      const path = edge.routing!.resolved!;
+      expect(edge.routing?.status).toBe("ok");
+      expect(path).toHaveLength(2);
+      expect(path[0][axis]).toBe(path[1][axis]);
+      expect(edge.bendpoints).toEqual([]);
+      expect(attachmentPoint(result, edge, "source")).toMatchObject(path[0]);
+      expect(attachmentPoint(result, edge, "target")).toMatchObject(path[1]);
+    }
+    expect(lanes.map((edge) => edge.routing!.resolved![0][axis])).toEqual([
+      132, 148, 164,
+    ]);
+    expect(result.connections[3].routing!.resolved!.at(-1)![axis]).toBe(116);
+    expect(routeView(result)).toEqual(result);
+  },
+);
+
+it("aligns parallel routes around a reserved port without moving it", () => {
+  const view = parallelLaneFixture().views[0];
+  view.nodes[0].ports = [
+    { id: "lock", side: "right", name: "pin", offset: 0.6 },
+  ];
+  view.connections[1].routing!.source = { mode: "port", portId: "lock" };
+  const result = routeView(view);
+  expect(result.connections[1].routing!.resolved).toEqual([
+    { x: 200, y: 148 },
+    { x: 298, y: 148 },
+  ]);
+  expect(
+    result.connections
+      .slice(0, 3)
+      .every((c) => c.routing?.resolved?.length === 2),
+  ).toBe(true);
+});
+
+it("uses the overlapping span of offset boxes but leaves room for obstacles", () => {
+  const view = parallelLaneFixture().views[0];
+  view.connections.pop();
+  view.nodes.pop();
+  view.nodes[1].y += 12;
+  const aligned = routeView(view);
+  expect(
+    aligned.connections.map((c) => c.routing!.resolved!.map((p) => p.y)),
+  ).toEqual([
+    [128, 128],
+    [146, 146],
+    [164, 164],
+  ]);
+  const block = {
+    id: "block",
+    kind: "note" as const,
+    x: 244,
+    y: 110,
+    width: 16,
+    height: 72,
+    style: {},
+  };
+  view.nodes.push(block);
+  for (const edge of routeView(view).connections) {
+    const path = edge.routing!.resolved!;
+    expect(path.length).toBeGreaterThan(2);
+    expect(path.slice(1).some((p, i) => crosses(path[i], p, block, 9.9))).toBe(
+      false,
+    );
+  }
 });

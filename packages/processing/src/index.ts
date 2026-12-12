@@ -31,6 +31,7 @@ export type ProcessingRequest =
       ids?: string[];
       strategy?: LayoutStrategy;
       automaticRouting?: boolean;
+      preservePoints?: boolean;
       elements?: Model["elements"];
     }
   | { type: "routeCommands"; model: Model; commands: Command[] }
@@ -112,6 +113,7 @@ export async function processOperation(
         request.elements,
         request.automaticRouting,
         runtime.routeLayout,
+        request.preservePoints,
       );
     }
     case "routeCommands":

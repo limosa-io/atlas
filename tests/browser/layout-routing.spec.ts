@@ -62,6 +62,29 @@ test("auto layout optionally resets routing and undoes both changes together", a
   await openProjectMenu(page);
   await options.click();
   await checkbox.check();
+  const keep = page
+    .locator("#auto-layout-options")
+    .getByLabel("Keep manual bends and guided points");
+  await expect(keep).not.toBeChecked();
+  await keep.check();
+  await apply.click();
+  await expect
+    .poll(async () => (await savedView()).nodes)
+    .not.toEqual(before.nodes);
+  const kept = await savedView();
+  for (const i of [0, 1]) {
+    expect(kept.connections[i].routing).toMatchObject({
+      mode: before.connections[i].routing!.mode,
+      points: before.connections[i].routing!.points,
+      source: { mode: "auto" },
+      target: { mode: "auto" },
+    });
+  }
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(savedView).toEqual(before);
+  await openProjectMenu(page);
+  await options.click();
+  await keep.uncheck();
   await page.screenshot({
     path: `test-results/layout-routing-${info.project.name}.png`,
     fullPage: true,
@@ -119,3 +142,91 @@ test("layer layout finds clear routes for a crowded row", async ({ page }) => {
   expect(view.connections).toHaveLength(15);
   expect(view.connections.every((c) => c.routing?.status === "ok")).toBe(true);
 });
+
+for (const scope of ["selected", "view"] as const) {
+  test(
+    "Reroute " + scope + " clears points by default and optionally keeps them",
+    async ({ page }, info) => {
+      await page.goto("/");
+      await expect(page.locator(".archi-node")).toHaveCount(9);
+      const model = sampleModel();
+      const view = model.views[0];
+      for (const [i, mode] of (["manual", "guided"] as const).entries()) {
+        view.connections[i].routing = {
+          mode,
+          style: "polyline",
+          points: [{ id: "p" + i, x: 300 + i * 100, y: 180 }],
+          source: { mode: "side", side: "top" },
+          target: { mode: "side", side: "bottom" },
+        };
+      }
+      await loadModel(page, model);
+      await expect(page.locator(".archi-node")).toHaveCount(9);
+      const saved = async () => (await savedModel(page))!.views[0];
+      const before = await saved();
+      const mobile = info.project.name === "mobile";
+      const open = async () => {
+        if (scope === "selected")
+          await page
+            .locator(
+              '.vue-flow__edge[data-id="' + view.connections[0].id + '"]',
+            )
+            .dispatchEvent("click");
+        else if (mobile)
+          await page
+            .getByRole("button", { name: "Properties", exact: true })
+            .click();
+      };
+      const keep = page.getByRole("checkbox", {
+        name: "Keep manual bends and guided points",
+      });
+      const reroute = page.getByRole("button", {
+        name: "Reroute " + scope,
+        exact: true,
+      });
+      await open();
+      await expect(keep).not.toBeChecked();
+      await reroute.click();
+      await expect
+        .poll(async () => (await saved()).connections[0].routing?.mode)
+        .toBe("automatic");
+      const reset = await saved();
+      for (const i of scope === "view" ? [0, 1] : [0]) {
+        expect(reset.connections[i].routing).toMatchObject({
+          mode: "automatic",
+          points: [],
+          source: { mode: "auto" },
+          target: { mode: "auto" },
+        });
+      }
+      if (scope === "selected")
+        expect(reset.connections[1].routing?.points).toEqual(
+          before.connections[1].routing?.points,
+        );
+      if (mobile)
+        await page.getByRole("button", { name: "Close properties" }).click();
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+      await expect.poll(saved).toEqual(before);
+      if (mobile)
+        await page
+          .getByRole("button", { name: "Properties", exact: true })
+          .click();
+      if (!(await reroute.isVisible())) await open();
+      await keep.check();
+      await reroute.click();
+      await expect
+        .poll(async () => (await saved()).connections[0].routing?.source?.mode)
+        .toBe("auto");
+      const kept = await saved();
+      for (const i of scope === "view" ? [0, 1] : [0]) {
+        expect(kept.connections[i].routing).toMatchObject({
+          mode: before.connections[i].routing!.mode,
+          points: before.connections[i].routing!.points,
+          source: { mode: "auto" },
+          target: { mode: "auto" },
+        });
+      }
+      await page.screenshot({ path: info.outputPath("preserve.png") });
+    },
+  );
+}

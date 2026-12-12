@@ -85,3 +85,58 @@ export function shortJogFixture() {
   };
   return model;
 }
+
+/** Three parallel connections share the first box's side with a fourth turn. */
+export function parallelLaneFixture(vertical = false) {
+  const model = fixture();
+  const view = model.views[0];
+  const [a, b] = view.nodes;
+  a.width = 200;
+  Object.assign(b, { x: 298, width: 200 });
+  view.nodes[2] = { ...a, id: "c", elementId: "element-c", x: 165, y: -140 };
+  model.elements[0].type = "BusinessProcess";
+  model.elements[1].type = "BusinessService";
+  model.elements[0].labels.en = "Confirm resolution";
+  model.elements[1].labels.en = "Customer assistance";
+  model.elements.push({
+    ...model.elements[0],
+    id: "element-c",
+    labels: { en: "Support desk" },
+  });
+  if (vertical)
+    for (const node of view.nodes) {
+      [node.x, node.y] = [node.y, node.x];
+      [node.width, node.height] = [node.height, node.width];
+    }
+  const ends = [
+    ["b", "a"],
+    ["a", "b"],
+    ["a", "b"],
+    ["c", "a"],
+  ];
+  model.relationships = ends.map(([source, target], i) => ({
+    ...model.relationships[0],
+    id: "r" + i,
+    source: "element-" + source,
+    target: "element-" + target,
+    type: ["Serving", "Association", "Realization", "Flow"][i],
+    labels: {},
+  }));
+  view.connections = ends.map(([source, target], i) => ({
+    ...view.connections[0],
+    id: "lane" + i,
+    source,
+    target,
+    relationshipId: "r" + i,
+    routing: {
+      mode: "automatic",
+      style: "orthogonal",
+      points: [],
+      target:
+        i === 3
+          ? { mode: "side", side: vertical ? "bottom" : "right" }
+          : undefined,
+    },
+  }));
+  return model;
+}

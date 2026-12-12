@@ -6,13 +6,17 @@ Select a connector to edit its routing in Properties:
 - **Guided** routes through ordered points you control. Drag a segment to add constraints, or add, reorder and edit points in Properties.
 - **Manual** preserves your polyline. A red route and an explanation identify collisions instead of silently moving your points.
 
-**Auto layout options** and **Preview layout** share the automatic routing setting, on by default. It sets both attachments to Automatic, uses orthogonal lines and clears manual bends and guided points on every connection in the view, even when only selected objects move. Label settings stay in place. Undo restores the layout and routing together. Turn the setting off to keep attachment choices, routing modes, line styles and routing points.
+**Reroute selected** affects the selected connection. **Reroute view** affects every connection in the current view. Both set source and target attachments to Automatic, clear manual bends and guided points, and keep the line style. Named ports remain available on the shapes.
+
+**Auto layout options** and **Preview layout** share the automatic routing setting, on by default. It resets both attachments and uses automatic orthogonal routing throughout the view, even when only selected objects move. Turn the setting off to leave attachment choices, routing modes, styles and points unchanged.
+
+Select **Keep manual bends and guided points** to retain those points and their routing modes and styles while letting the router choose both ends. This checkbox applies to rerouting and automatic layout until you uncheck it or reload the editor. It starts unchecked. Label settings stay in place. Undo restores the previous routing and any layout changes in one step.
 
 Selected connectors expose square segment handles and round bend/point handles. Dragging an automatic bend pins it and switches to Guided mode. Drag to move; hold Alt to bypass the 10-unit snap. Arrow keys move a focused handle (Shift for larger steps); Enter on a segment inserts a point; Delete removes a focused routing point; Escape cancels a drag. A completed drag is one undo operation. The numeric inspector provides a touch and keyboard alternative.
 
 For a selected shape, expand **Connection points**, enable **Edit points on canvas**, and double-click its boundary to add a point. Drag a point around the boundary, or edit its side and proportional position in Properties. Points follow shape resizing. Removing an attached point explicitly detaches its connections to automatic attachments.
 
-**Reroute selected** sets the selected connection’s source and target attachments to Automatic. **Reroute view** does this for every connection in the current view. Both keep routing modes, manual bends, guided points and line styles. Named ports remain available on the shapes. Undo restores the previous attachments. Reset to automatic deliberately removes pins. Label position supports a distance along the actual path and horizontal/vertical offsets. Arrange offers alignment, equal distribution, matching dimensions, stacking order and copying formatting.
+**Reset to automatic** always removes routing points. Label position supports a distance along the actual path and horizontal/vertical offsets. Arrange offers alignment, equal distribution, matching dimensions, stacking order and copying formatting.
 
 Removing a connector from a view keeps its model relationship and other views intact. The separate model deletion action previews its cross-view impact.
 
@@ -41,6 +45,16 @@ lane within both sides’ spacing limits, even when the center line is blocked.
 The search allows 32 units for marker clearance and respects fixed ports. A solve
 indexes incident connectors by node and reuses their attachment positions during
 validation. Changes to the view start a new solve with fresh positions.
+
+After crossing reduction, automatic orthogonal connectors between the same
+two facing sides share a set of horizontal or vertical positions. This works
+in either direction, including when another connection occupies part of one
+side. The router tries a 24-unit gap first and can reduce it to 12 units
+to fit the overlapping span. Named ports stay fixed. It accepts a group
+only when every line can run straight without crowding other connectors,
+entering shape clearance or increasing crossings. Otherwise it keeps the
+existing routes available for individual simplification. Use **Reroute view**
+to refresh previously saved geometry.
 
 After solving an automatic orthogonal route, the router tries to remove sideways
 steps of up to 12 model units by extending one straight run to the next turn.

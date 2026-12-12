@@ -25,16 +25,32 @@ export function routeIntent(c: DiagramConnection): Routing {
     }
   );
 }
-/** Release both attachments and any cached geometry, keeping user waypoints. */
-export function automaticAttachments(c: DiagramConnection): Routing {
+/** Explicit rerouting always releases both ends. Ordinary edits keep their intent. */
+export function rerouteConnection(
+  c: DiagramConnection,
+  {
+    preservePoints = false,
+    orthogonal = false,
+  }: { preservePoints?: boolean; orthogonal?: boolean } = {},
+): DiagramConnection {
+  const intent = routeIntent(c);
+  const keep =
+    preservePoints && (intent.mode !== "automatic" || intent.points.length > 0);
   return {
-    ...routeIntent(c),
-    source: { mode: "auto" },
-    target: { mode: "auto" },
-    resolved: undefined,
-    signature: undefined,
-    status: undefined,
-    message: undefined,
+    ...c,
+    bendpoints: keep ? c.bendpoints : [],
+    routing: {
+      ...intent,
+      source: { mode: "auto" },
+      target: { mode: "auto" },
+      mode: keep ? intent.mode : "automatic",
+      style: orthogonal && !keep ? "orthogonal" : intent.style,
+      points: keep ? intent.points : [],
+      resolved: undefined,
+      signature: undefined,
+      status: undefined,
+      message: undefined,
+    },
   };
 }
 /** Drop route constraints when a connector is attached to a different occurrence. */

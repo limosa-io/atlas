@@ -1,6 +1,20 @@
 import type { Port } from "../../core/src/model.js";
 
 export type BoundaryHit = Pick<Port, "side" | "offset"> & { nodeId: string };
+// A container's interior is also the canvas around its children. Give a
+// nearby child outline the same capture band it would have on the pane.
+export function dropDistance(
+  node: HTMLElement,
+  rect: DOMRect,
+  { clientX: x, clientY: y }: { clientX: number; clientY: number },
+) {
+  const dx = Math.max(rect.left - x, x - rect.right);
+  const dy = Math.max(rect.top - y, y - rect.bottom);
+  if (dx <= 0 && dy <= 0 && node.querySelector(".archi-node.container"))
+    return Math.min(10, -dx, -dy);
+  return Math.hypot(Math.max(0, dx), Math.max(0, dy));
+}
+
 export function boundaryHit(
   nodeId: string,
   rect: DOMRect,

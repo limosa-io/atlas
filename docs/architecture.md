@@ -54,6 +54,11 @@ are hidden. Cancelling the gesture clears the preview without editing the model.
 On touch screens, selecting a box pans the canvas just enough to expose its
 controls when they fit at the current zoom.
 
+Container figures use the same bounds as their connection handles. During
+creation and reconnection, a drag up to 10 screen pixels outside a nested
+element can snap to its outline within the parent. The nearer border wins
+when the parent and child outlines are close together.
+
 Connector drags dropped on an element body use automatic attachment for that
 endpoint. Explicit handle drops retain their side or port attachment. Reconnecting
 an endpoint onto a box preserves the opposite endpoint's attachment.

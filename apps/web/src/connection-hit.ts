@@ -1,6 +1,7 @@
 import type { Connection } from "@vue-flow/core";
 import {
   boundaryHit,
+  dropDistance,
   type BoundaryHit,
 } from "../../../packages/diagram/src/boundary-hit.js";
 
@@ -16,16 +17,19 @@ export function connectionHit(
 ) {
   const hit = document.elementFromPoint(event.clientX, event.clientY);
   let node = hit?.closest<HTMLElement>(".vue-flow__node");
-  if (!node && drag && hit?.closest(".vue-flow__pane")) {
+  if (
+    drag &&
+    (node
+      ? hit?.closest(".archi-node.container") &&
+        !hit.closest(".vue-flow__handle")
+      : hit?.closest(".vue-flow__pane"))
+  ) {
     let nearest = 10;
     for (const element of document.querySelectorAll<HTMLElement>(
       ".vue-flow__node-archimate",
     )) {
       const r = element.getBoundingClientRect();
-      const distance = Math.hypot(
-        Math.max(0, r.left - event.clientX, event.clientX - r.right),
-        Math.max(0, r.top - event.clientY, event.clientY - r.bottom),
-      );
+      const distance = dropDistance(element, r, event);
       if (distance <= nearest) {
         nearest = distance;
         node = element;

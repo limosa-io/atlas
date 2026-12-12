@@ -6,7 +6,7 @@ export type EndpointMove = Pick<Port, "side" | "offset"> & {
 };
 </script>
 <script setup lang="ts">
-import { boundaryHit } from "./boundary-hit.js";
+import { boundaryHit, dropDistance } from "./boundary-hit.js";
 import { computed, onBeforeUnmount, ref } from "vue";
 import { EdgeLabelRenderer, useVueFlow } from "@vue-flow/core";
 import type { Point } from "../../core/src/model.js";
@@ -48,9 +48,7 @@ function locate(event: PointerEvent) {
   )) {
     if (!node.querySelector(".vue-flow__handle")) continue;
     const rect = node.getBoundingClientRect();
-    const x = Math.max(rect.left, Math.min(rect.right, event.clientX));
-    const y = Math.max(rect.top, Math.min(rect.bottom, event.clientY));
-    const distance = Math.hypot(event.clientX - x, event.clientY - y);
+    const distance = dropDistance(node, rect, event);
     if (distance > nearest) continue;
     nearest = distance;
     const hit = boundaryHit(

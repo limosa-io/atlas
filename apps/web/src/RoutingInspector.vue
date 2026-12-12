@@ -8,7 +8,6 @@ import {
   type Attachment,
 } from "../../../packages/core/src/model.js";
 import {
-  automaticAttachments,
   routeIntent,
   sides,
   connectionPath,
@@ -17,9 +16,13 @@ import {
   moveRoutePoint,
 } from "../../../packages/core/src/routing-geometry.js";
 import { absolutePosition } from "../../../packages/core/src/nesting.js";
+const preservePoints = defineModel<boolean>("preservePoints", {
+  required: true,
+});
 const props = defineProps<{ view: View; connection: DiagramConnection }>();
 const emit = defineEmits<{
   change: [routing: Routing];
+  reroute: [];
   remove: [];
   delete: [];
 }>();
@@ -223,12 +226,17 @@ function reorder(index: number, delta: number) {
         </button>
       </div>
     </fieldset>
+    <label class="check-label">
+      <input type="checkbox" v-model="preservePoints" />
+      Keep manual bends and guided points
+    </label>
     <div class="route-actions">
       <button @click="add">Add routing point</button
       ><button
-        title="Set both attachments to Automatic and keep routing points"
-        @click="emit('change', automaticAttachments(connection))"
-      >Reroute selected</button
+        title="Set both attachments to Automatic"
+        @click="emit('reroute')"
+      >
+        Reroute selected</button
       ><button
         @click="mode('automatic')"
         :disabled="intent.mode === 'automatic'"

@@ -18,7 +18,7 @@ import {
 import { editedRoute } from "../../../packages/core/src/route-editing.js";
 import {
   absolutePins,
-  automaticAttachments,
+  rerouteConnection,
   attachmentPoint,
   connectionPath,
   insertRoutePoints,
@@ -269,9 +269,23 @@ export function useCanvasEdits(
     routing.status = connection.routing?.status ?? "ok";
     setRouting(id, routing);
   }
-  function rerouteView() {
+  function reroute(preservePoints: boolean, id?: string) {
+    if (id !== undefined) {
+      const c = store.view.connections.find((edge) => edge.id === id);
+      if (c)
+        return apply([
+          {
+            type: "putConnection",
+            viewId: store.view.id,
+            connection: rerouteConnection(plain(c), { preservePoints }),
+          },
+        ]);
+      return;
+    }
     const view = plain(store.view);
-    for (const c of view.connections) c.routing = automaticAttachments(c);
+    view.connections = view.connections.map((c) =>
+      rerouteConnection(c, { preservePoints }),
+    );
     apply([{ type: "putView", view }]);
   }
   return {
@@ -286,6 +300,6 @@ export function useCanvasEdits(
     setLabelPosition,
     editRoute,
     pendingPath,
-    rerouteView,
+    reroute,
   };
 }

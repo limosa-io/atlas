@@ -7,6 +7,9 @@ import {
 } from "../../../packages/core/src/layout.js";
 const strategy = defineModel<LayoutStrategy>("strategy", { required: true });
 const direction = defineModel<string>("direction", { required: true });
+const preservePoints = defineModel<boolean>("preservePoints", {
+  required: true,
+});
 const automaticRouting = defineModel<boolean>("automaticRouting", {
   default: true,
 });
@@ -93,9 +96,12 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
         <input v-model="automaticRouting" type="checkbox" :disabled="busy" />
         <span>Set all connections to Automatic routing</span>
       </label>
+      <label v-if="automaticRouting" class="auto-layout-routing">
+        <input v-model="preservePoints" type="checkbox" :disabled="busy" />
+        <span>Keep manual bends and guided points</span>
+      </label>
       <p v-if="automaticRouting">
-        Sets source and target attachments to Automatic, uses orthogonal lines
-        and clears manual bends and guided points throughout this view.
+        Both ends of every connection in this view switch to Automatic.
       </p>
       <p>Choose a strategy, then click Auto layout.</p>
     </div>

@@ -1,6 +1,6 @@
 import { layerOf, type Model, type View } from "./schemas.js";
 import { countRouteCrossings } from "./crossing-reduction.js";
-import { markerClearance, automaticAttachments } from "./routing-geometry.js";
+import { markerClearance, rerouteConnection } from "./routing-geometry.js";
 import { descendants } from "./nesting.js";
 export type LayoutStrategy = "flow" | "grid" | "archimate";
 export const layoutStrategies = [
@@ -67,6 +67,7 @@ export async function layoutView(
   elements: Model["elements"] = [],
   automaticRouting = false,
   route?: (view: View) => Promise<View> | View,
+  preservePoints = false,
 ): Promise<View> {
   if (
     strategy === "archimate" &&
@@ -78,18 +79,14 @@ export async function layoutView(
     included = ids
       ? descendants(view, ids)
       : new Set(view.nodes.map((n) => n.id));
-  for (const c of view.connections) {
-    if (automaticRouting) {
-      c.routing = {
-        ...automaticAttachments(c),
-        mode: "automatic",
-        style: "orthogonal",
-        points: [],
-      };
-      c.bendpoints = [];
-    }
-    if (c.routing?.mode !== "manual" && c.routing)
-      c.routing.signature = undefined;
+  if (automaticRouting) {
+    view.connections = view.connections.map((c) =>
+      rerouteConnection(c, { preservePoints, orthogonal: true }),
+    );
+  } else {
+    for (const c of view.connections)
+      if (c.routing && c.routing.mode !== "manual")
+        c.routing.signature = undefined;
   }
 
   const place = async (gap: number, alternate = false) => {

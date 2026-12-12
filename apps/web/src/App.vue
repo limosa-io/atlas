@@ -196,7 +196,7 @@ const {
   setLabelPosition,
   editRoute,
   pendingPath,
-  rerouteView,
+  reroute,
 } = useCanvasEdits(store, {
   snapToGrid,
   viewport,
@@ -860,6 +860,7 @@ function remove() {
 const layoutStrategy = ref<LayoutStrategy>("flow");
 const layoutDirection = ref("RIGHT");
 const layoutAutomaticRouting = ref(true);
+const preservePoints = ref(false);
 async function layout() {
   busy.value = true;
   await safely(async () => {
@@ -868,6 +869,7 @@ async function layout() {
       view: store.view,
       strategy: layoutStrategy.value,
       automaticRouting: layoutAutomaticRouting.value,
+      preservePoints: preservePoints.value,
       direction: layoutDirection.value,
       elements: store.model.elements,
     });
@@ -893,6 +895,7 @@ async function previewLayout(
       direction,
       strategy,
       automaticRouting: layoutAutomaticRouting.value,
+      preservePoints: preservePoints.value,
       elements: store.model.elements,
       ids: selected ? store.selected : undefined,
     });
@@ -1313,6 +1316,7 @@ onMounted(async () => {
           <AutoLayoutControl
             v-model:strategy="layoutStrategy"
             v-model:direction="layoutDirection"
+            v-model:preserve-points="preservePoints"
             v-model:automatic-routing="layoutAutomaticRouting"
             :busy="busy"
             @apply="layout"
@@ -1435,6 +1439,7 @@ onMounted(async () => {
             <Plus :size="20" /><span>Add</span>
           </button>
           <EditorTools
+            v-model:preserve-points="preservePoints"
             v-model:automatic-routing="layoutAutomaticRouting"
             :model="store.model"
             :view="store.view"
@@ -1756,6 +1761,7 @@ onMounted(async () => {
         </div>
       </section>
       <PropertiesInspector
+        v-model:preserve-points="preservePoints"
         v-model:open="inspector"
         v-model:nesting-lines="showNestingLines"
         v-model:port-editing="portEditing"
@@ -1769,7 +1775,7 @@ onMounted(async () => {
         :analysis="analysis"
         :request-delete="requestDelete"
         :set-routing="setRouting"
-        :reroute-view="rerouteView"
+        :reroute="reroute"
         @create-connected="openConnected($event)"
         @relationship-label-preview="relationshipLabelPreview = $event"
         @dialog="modal = $event"

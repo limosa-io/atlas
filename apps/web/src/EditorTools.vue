@@ -28,7 +28,12 @@ import {
   viewpoints,
 } from "../../../packages/core/src/editor.js";
 const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
-const automaticRouting = defineModel<boolean>("automaticRouting", { required: true });
+const preservePoints = defineModel<boolean>("preservePoints", {
+  required: true,
+});
+const automaticRouting = defineModel<boolean>("automaticRouting", {
+  required: true,
+});
 const props = defineProps<{
   model: Model;
   view: View;
@@ -552,9 +557,10 @@ function presentation(key: string, value: unknown) {
           <input type="checkbox" v-model="automaticRouting" />
           Use automatic routing and attachments for all connections
         </label>
-        <p v-if="automaticRouting">
-          Clears manual bends and guided points throughout this view.
-        </p>
+        <label v-if="automaticRouting" class="check-label">
+          <input type="checkbox" v-model="preservePoints" />
+          Keep manual bends and guided points
+        </label>
         <button
           @click="
             emit('layout', layoutDirection, layoutSelected, layoutStrategy)

@@ -470,10 +470,6 @@ const behavior = computed(() =>
 </style>
 
 <style>
-.archi-node.container {
-  justify-content: flex-start;
-  padding-top: 12px;
-}
 .archi-node.grouping {
   border-style: dashed;
   background: #f6f7f8 !important;

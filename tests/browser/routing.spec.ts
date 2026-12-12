@@ -1,4 +1,4 @@
-import { loadModel } from "./recovery";
+import { loadModel, savedModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fixture } from "../../fixtures/routing.js";
 async function seed(page: any, facingSides = false) {
@@ -58,6 +58,13 @@ test("routing inspector preserves points, fixed attachments and undo across relo
     .getByLabel("X", { exact: true });
   await x.fill("180");
   await x.press("Tab");
+  // The number field changes before the routing worker commits the edit.
+  await expect
+    .poll(
+      async () =>
+        (await savedModel(page))?.views[0].connections[0].routing?.points[0]?.x,
+    )
+    .toBe(180);
   await historyAction("Undo");
   await expect(x).not.toHaveValue("180");
   await historyAction("Redo");

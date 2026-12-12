@@ -1,4 +1,8 @@
-import { fixture, shortJogFixture } from "../../fixtures/routing.js";
+import {
+  fixture,
+  parallelLaneFixture,
+  shortJogFixture,
+} from "../../fixtures/routing.js";
 import { loadModel, savedModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import { fanFixture } from "../../fixtures/fan-routing.js";
@@ -125,4 +129,38 @@ test("Reroute view replaces a saved dogleg with one elbow and supports undo", as
       source: edge.routing.source,
       target: edge.routing.target,
     });
+});
+
+test("parallel connectors share straight lanes with an extra incoming turn", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, parallelLaneFixture());
+  await expect(page.locator(".archi-node")).toHaveCount(3);
+  await page.locator('.vue-flow__edge[data-id="lane1"]').dispatchEvent("click");
+  await page
+    .getByRole("button", { name: "Reroute selected", exact: true })
+    .click();
+  if (info.project.name === "mobile")
+    await page.getByRole("button", { name: "Close properties" }).click();
+  const check = async () => {
+    for (const [i, y] of [132, 148, 164].entries()) {
+      const [x1, x2] = i ? [200, 298] : [298, 200];
+      await expect(
+        page.locator(".vue-flow__edge-path#lane" + i),
+      ).toHaveAttribute("d", `M${x1},${y} L${x2},${y}`);
+    }
+  };
+  await check();
+  await expect
+    .poll(
+      async () =>
+        (await savedModel(page))?.views[0].connections[0].routing?.resolved
+          ?.length,
+    )
+    .toBe(2);
+  await page.reload();
+  await check();
+  await page.screenshot({ path: info.outputPath("parallel.png") });
 });

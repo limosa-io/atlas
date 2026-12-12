@@ -30,6 +30,9 @@ import RoutingInspector from "./RoutingInspector.vue";
 import { plain, useEditor } from "./store";
 import { storeToRefs } from "pinia";
 const store = useEditor();
+const preservePoints = defineModel<boolean>("preservePoints", {
+  required: true,
+});
 const inspector = defineModel<boolean>("open", { required: true });
 const showNestingLines = defineModel<boolean>("nestingLines", {
   required: true,
@@ -46,7 +49,7 @@ const props = defineProps<{
   analysis: (id?: string) => Promise<void>;
   requestDelete: (id: string) => void;
   setRouting: (id: string, routing: Routing) => void;
-  rerouteView: () => void;
+  reroute: (preservePoints: boolean, id?: string) => void;
 }>();
 const emit = defineEmits<{
   dialog: [name: string];
@@ -440,6 +443,8 @@ const parentChoices = computed(() =>
             ])
           " /></label
       ><RoutingInspector
+        v-model:preserve-points="preservePoints"
+        @reroute="reroute(preservePoints, connection!.id)"
         :view="store.view"
         :connection="connection"
         @change="setRouting(connection!.id, $event)"
@@ -599,6 +604,8 @@ const parentChoices = computed(() =>
           "
       /></label>
       <RoutingInspector
+        v-model:preserve-points="preservePoints"
+        @reroute="reroute(preservePoints, connection!.id)"
         :view="store.view"
         :connection="connection"
         @change="setRouting(connection!.id, $event)"
@@ -616,10 +623,16 @@ const parentChoices = computed(() =>
       </div>
       <div class="model-summary">
         <h3>View settings</h3>
+        <label class="check-label">
+          <input type="checkbox" v-model="preservePoints" />
+          Keep manual bends and guided points
+        </label>
         <button
-          title="Set both attachments on every connection to Automatic and keep routing points"
-          @click="rerouteView"
-        >Reroute view</button>
+          title="Set both attachments on every connection to Automatic"
+          @click="reroute(preservePoints)"
+        >
+          Reroute view
+        </button>
         <label
           ><input type="checkbox" v-model="snapToGrid" />Snap to grid</label
         >
