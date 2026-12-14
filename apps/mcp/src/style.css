@@ -233,3 +233,46 @@ footer {
     white-space: normal;
   }
 }
+.hint {
+  padding: 5px 12px;
+  background: var(--wash);
+}
+.selected-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.selected-items button {
+  background: var(--wash);
+  text-align: left;
+}
+.empty button {
+  pointer-events: auto;
+}
+button.remove {
+  color: var(--danger);
+}
+button.primary:not(:disabled) {
+  background: var(--accent);
+  color: var(--panel);
+}
+footer .row {
+  min-height: 34px;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 500px) {
+  .zoom button span {
+    display: none;
+  }
+}
+aside > button.neighbors {
+  width: auto;
+  padding-inline: 0;
+  color: var(--accent);
+  border: none;
+}
+@media (pointer: coarse) {
+  .keyboard {
+    display: none;
+  }
+}

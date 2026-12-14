@@ -8,7 +8,7 @@ import {
 } from "./schemas.js";
 import { copyOccurrences } from "./clipboard.js";
 import type { Command } from "./command-execution.js";
-import { descendants, selectionRoots } from "./nesting.js";
+import { absolutePosition, descendants, selectionRoots } from "./nesting.js";
 
 export { viewpoints, inViewpoint } from "./viewpoints.js";
 export function hiddenNodes(view: View): Set<string> {
@@ -103,6 +103,37 @@ export function selectionFor(
       .filter((c) => chosen.has(c.source) && chosen.has(c.target))
       .map((c) => c.id),
   };
+}
+/** Find room for a new top-level occurrence without moving existing content. */
+export function nextOccurrencePosition(
+  view: View,
+  size: Pick<Occurrence, "width" | "height">,
+) {
+  const boxes = view.nodes.map((n) =>
+    n.parentId ? { ...n, ...absolutePosition(view, n.id) } : n,
+  );
+  let x = 60,
+    y = 60,
+    bottom = 60;
+  // Wrap after three columns. Each collision advances past at least one box.
+  for (let column = 0; ; column++) {
+    const hits = boxes.filter(
+      (b) =>
+        x < b.x + b.width + 40 &&
+        x + size.width + 40 > b.x &&
+        y < b.y + b.height + 40 &&
+        y + size.height + 40 > b.y,
+    );
+    if (!hits.length) return { x, y };
+    for (const b of hits) {
+      x = Math.max(x, b.x + b.width + 80);
+      bottom = Math.max(bottom, b.y + b.height + 80);
+    }
+    if (column % 3 === 2) {
+      x = 60;
+      y = bottom;
+    }
+  }
 }
 export function moveSelection(
   view: View,

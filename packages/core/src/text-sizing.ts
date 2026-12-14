@@ -29,11 +29,48 @@ export function wrapText(text: string, width: number, size: number): string[] {
     return result;
   });
 }
-/** Grow only on text edits; geometry edits and imported snapshots retain their sizes.
+/** Fit the final batch so a later occurrence or view write cannot undo a rename.
+ * Existing geometry-only edits and imported snapshots retain their sizes.
+ */
+export function fitChangedText(before: Model, after: Model) {
+  const priorElements = new Map(before.elements.map((e) => [e.id, e]));
+  const elements = new Map(after.elements.map((e) => [e.id, e]));
+  const priorViews = new Map(before.views.map((v) => [v.id, v]));
+  for (const view of after.views) {
+    const previous = priorViews.get(view.id);
+    const nodes = new Map(previous?.nodes.map((n) => [n.id, n]));
+    for (const node of view.nodes) {
+      const old = nodes.get(node.id);
+      if (node.elementId) {
+        const element = elements.get(node.elementId);
+        const prior = priorElements.get(node.elementId);
+        if (
+          element &&
+          (old?.elementId !== node.elementId ||
+            !prior ||
+            prior.type !== element.type ||
+            label(prior) !== label(element))
+        )
+          fitNodeText(node, element);
+      } else if (old ? old.label !== node.label : node.kind === "note") {
+        fitNodeText(node);
+      }
+    }
+  }
+}
+
+/** Grow to fit without shrinking larger boxes.
  * Uses the same deterministic wrapping as the SVG renderer (no browser dependency).
  */
 export function growForText(model: Model, node: Occurrence) {
   const element = model.elements.find((e) => e.id === node.elementId);
+  fitNodeText(node, element);
+}
+
+export function fitNodeText(
+  node: Occurrence,
+  element?: Model["elements"][number],
+) {
   const concept = element?.type ?? "";
   if (node.kind === "image" || /^(And|Or)Junction$/.test(concept)) return;
   const size = textFontSize(node.style);

@@ -230,3 +230,34 @@ for (const scope of ["selected", "view"] as const) {
     },
   );
 }
+
+test("auto layout fits an oversized group and undo restores its dimensions", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  const model = sampleModel();
+  const view = model.views[0];
+  view.nodes.length = 1;
+  view.connections = [];
+  view.nodes[0].parentId = "team";
+  view.nodes.unshift({
+    id: "team",
+    kind: "group",
+    label: "Customer service",
+    style: {},
+    x: 20,
+    y: 20,
+    width: 800,
+    height: 500,
+  });
+  await loadModel(page, model);
+  await expect(page.locator(".archi-node")).toHaveCount(2);
+  await openProjectMenu(page);
+  await page.getByRole("button", { name: "Auto layout", exact: true }).click();
+  const group = async () => (await savedModel(page))!.views[0].nodes[0];
+  await expect.poll(group).toMatchObject({ width: 248, height: 172 });
+  await page.screenshot({ path: info.outputPath("fitted.png") });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect.poll(group).toEqual(view.nodes[0]);
+});

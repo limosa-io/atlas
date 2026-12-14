@@ -2,6 +2,10 @@
 
 Run one backend instance on a host with a persistent local filesystem. SQLite uses foreign keys, WAL and a five-second busy timeout. Do not mount the database on a shared network filesystem or an ephemeral container layer. PostgreSQL would require an explicit future migration; this release has no dual-database mode.
 
+## Link previews
+
+The web homepage uses absolute URLs for atlas.limosa.io in `apps/web/index.html`. If you deploy under another domain, update the Open Graph and Twitter image URLs and `og:url`. The preview uses the built-in customer service example. After publishing, check the homepage in [LinkedIn Post Inspector](https://www.linkedin.com/post-inspector/).
+
 ## Build and start
 
 ```sh

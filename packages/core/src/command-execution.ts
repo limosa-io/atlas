@@ -1,6 +1,5 @@
 import { automaticReconnectionRouting } from "./routing-geometry.js";
-import { growForText } from "./text-sizing.js";
-import { label } from "./schemas.js";
+import { fitChangedText } from "./text-sizing.js";
 import { diagnostics } from "./diagnostics.js";
 import { z } from "zod";
 import {
@@ -120,14 +119,7 @@ export function applyCommands(input: Model, commands: unknown): Model {
             "unsupported-concept",
             "Choose a supported ArchiMate concept type. Unknown imported concepts may be preserved but not created.",
           );
-        const previousElement = model.elements.find(
-          (e) => e.id === c.element.id,
-        );
         put(model.elements, c.element);
-        if (previousElement && label(previousElement) !== label(c.element))
-          for (const v of model.views)
-            for (const node of v.nodes)
-              if (node.elementId === c.element.id) growForText(model, node);
         break;
       case "putRelationship": {
         put(model.relationships, c.relationship);
@@ -136,18 +128,9 @@ export function applyCommands(input: Model, commands: unknown): Model {
       case "putView":
         put(model.views, c.view);
         break;
-      case "putOccurrence": {
-        const previousNode = view!.nodes.find((n) => n.id === c.node.id);
-        const node = structuredClone(c.node);
-        if (
-          previousNode &&
-          previousNode.label !== node.label &&
-          !node.elementId
-        )
-          growForText(model, node);
-        put(view!.nodes, node);
+      case "putOccurrence":
+        put(view!.nodes, c.node);
         break;
-      }
       case "putConnection":
         put(view!.connections, c.connection);
         break;
@@ -242,6 +225,7 @@ export function applyCommands(input: Model, commands: unknown): Model {
         break;
     }
   }
+  fitChangedText(input, model);
   if (
     batch.some((c) =>
       [

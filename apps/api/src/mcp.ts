@@ -58,6 +58,13 @@ export function createServer(
     return project;
   };
   const result = ({ _meta, ...value }: any) => {
+    if (_meta?.atlasDiagram && !value.dryRun)
+      _meta = {
+        ..._meta,
+        canEditDiagram:
+          grant.scopes.includes("projects:read") &&
+          grant.scopes.includes("projects:write"),
+      };
     const data = value?.model
       ? {
           ...value,

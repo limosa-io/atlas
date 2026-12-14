@@ -199,3 +199,69 @@ it.each([12, 14, 18])(
     expect(request.view).toEqual(before);
   },
 );
+
+it.each(["flow", "grid", "archimate"] as const)(
+  "fits nested visual and semantic groups from the inside out with %s",
+  async (strategy) => {
+    const model = sampleModel();
+    const view = model.views[0];
+    view.connections = [];
+    view.nodes.length = 3;
+    const [outer, inner, child] = view.nodes;
+    Object.assign(outer, {
+      kind: "group",
+      elementId: undefined,
+      label: "Team",
+      width: 900,
+      height: 900,
+    });
+    model.elements[1].type = "Grouping";
+    Object.assign(inner, { parentId: outer.id, width: 700, height: 40 });
+    child.parentId = inner.id;
+    const layout = (v: typeof view) =>
+      layoutView(v, engine, "RIGHT", undefined, strategy, model.elements);
+    const result = await layout(view);
+    expect(result.nodes[2]).toMatchObject({
+      x: 24,
+      y: 64,
+      width: 200,
+      height: 84,
+    });
+    expect(result.nodes[1]).toMatchObject({
+      x: 24,
+      y: 64,
+      width: 248,
+      height: 172,
+    });
+    expect(result.nodes[0]).toMatchObject({ width: 296, height: 260 });
+    expect(await layout(result)).toEqual(result);
+    expect(outer.width).toBe(900);
+  },
+);
+
+it("reserves wrapped group titles and respects selection and locked children", async () => {
+  const view = sampleModel().views[0];
+  view.connections = [];
+  view.nodes.length = 2;
+  const [group, child] = view.nodes;
+  Object.assign(group, {
+    kind: "group",
+    elementId: undefined,
+    label: "First line\nSecond line\nThird line",
+    width: 900,
+    height: 900,
+  });
+  child.parentId = group.id;
+  const layout = (ids?: string[]) =>
+    layoutView(view, engine, "RIGHT", ids, "grid");
+  expect((await layout([child.id])).nodes[0]).toEqual(group);
+  const fitted = await layout([group.id]);
+  expect(fitted.nodes[1].y).toBeGreaterThan(64);
+  expect(fitted.nodes[0].height).toBe(fitted.nodes[1].y + child.height + 24);
+  child.locked = true;
+  const fixed = await layout();
+  expect(fixed.nodes[1]).toEqual(child);
+  expect(fixed.nodes[0].width).toBe(child.x + child.width + 24);
+  group.collapsed = true;
+  expect((await layout()).nodes[0].width).toBe(900);
+});

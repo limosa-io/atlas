@@ -1,6 +1,7 @@
 import { layerOf, type Model, type View } from "./schemas.js";
 import { countRouteCrossings } from "./crossing-reduction.js";
 import { markerClearance, rerouteConnection } from "./routing-geometry.js";
+import { fitNodeText } from "./text-sizing.js";
 import { descendants } from "./nesting.js";
 export type LayoutStrategy = "flow" | "grid" | "archimate";
 export const layoutStrategies = [
@@ -198,6 +199,7 @@ async function placeNodes(
   gap: number,
   alternate: boolean,
 ) {
+  const byElement = new Map(elements.map((e) => [e.id, e]));
   const groups = [...new Set(view.nodes.map((n) => n.parentId))];
   const depth = (id?: string): number =>
     id ? 1 + depth(view.nodes.find((n) => n.id === id)?.parentId) : 0;
@@ -205,21 +207,29 @@ async function placeNodes(
   for (const parentId of groups) {
     const parent = view.nodes.find((n) => n.id === parentId);
     if (parent?.locked || parent?.collapsed) continue;
-    let children = view.nodes.filter(
-      (n) => n.parentId === parentId && included.has(n.id) && !n.locked,
-    );
-    if (!children.length) continue;
+    const siblings = view.nodes.filter((n) => n.parentId === parentId);
+    const element = byElement.get(parent?.elementId ?? "");
+    const fitGroup =
+      parent &&
+      included.has(parent.id) &&
+      (parent.kind === "group" || element?.type === "Grouping");
+    let children = siblings.filter((n) => included.has(n.id) && !n.locked);
+    if (!children.length && !fitGroup) continue;
     if (alternate && strategy !== "flow")
       children = neighborOrder(children, view.connections);
     const set = new Set(children.map((n) => n.id));
-    const graph =
-      strategy === "archimate"
+    const graph = !children.length
+      ? { children: [] }
+      : strategy === "archimate"
         ? arrangeBands(children, elements, gap)
         : strategy === "grid"
           ? arrangeGrid(children, gap)
           : await engine.layout({
               id: "root",
               layoutOptions: {
+                ...(fitGroup
+                  ? { "elk.padding": "[top=0,left=0,bottom=0,right=0]" }
+                  : {}),
                 "elk.algorithm": "layered",
                 "elk.direction": direction,
                 "elk.spacing.nodeNode": String(gap),
@@ -241,9 +251,7 @@ async function placeNodes(
                   targets: [c.target],
                 })),
             });
-    const fixed = view.nodes.filter(
-      (n) => n.parentId === parentId && !set.has(n.id),
-    );
+    const fixed = siblings.filter((n) => !set.has(n.id));
     // Lay out the selected region beside fixed siblings; never rearrange them.
     const x = fixed.length
       ? Math.max(...fixed.map((n) => n.x + n.width)) + gap
@@ -258,16 +266,21 @@ async function placeNodes(
     }
     if (parent) {
       parent.width = Math.max(
-        parent.width,
-        ...view.nodes
-          .filter((n) => n.parentId === parent.id)
-          .map((n) => n.x + n.width + 24),
+        fitGroup ? 0 : parent.width,
+        ...siblings.map((n) => n.x + n.width + 24),
       );
+      if (fitGroup) {
+        // Measure the wrapped header at the new width before fitting the bottom.
+        const header = { ...parent, height: 0 };
+        fitNodeText(header, element);
+        parent.width = header.width;
+        const extra = Math.max(0, header.height - y);
+        for (const child of children) child.y += extra;
+        parent.height = header.height + 24;
+      }
       parent.height = Math.max(
         parent.height,
-        ...view.nodes
-          .filter((n) => n.parentId === parent.id)
-          .map((n) => n.y + n.height + 24),
+        ...siblings.map((n) => n.y + n.height + 24),
       );
     }
   }

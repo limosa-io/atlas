@@ -48,6 +48,11 @@ physical elements), Implementation & Migration, then other objects. Motivation
 is placed alongside the stack. Notes, frames, junctions and unknown types fall
 in the other-objects band. Empty bands take no space. Locked siblings stay fixed;
 movable objects are placed beside fixed siblings.
+All three strategies fit expanded visual groups and Grouping occurrences from
+the inside out. They shrink or grow to enclose their children, reserving room
+for the title and 24 units at the sides and bottom. Empty, collapsed and locked
+groups retain their dimensions. A selection layout can grow an unselected
+parent to contain the selection but does not shrink it.
 
 The browser and server workers use the connector router to compare up to five
 placements for views with at most 100 nodes and 60 connections. Flow tries

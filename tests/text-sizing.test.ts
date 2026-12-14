@@ -67,3 +67,36 @@ it("fits note line breaks and large fonts without shrinking on shorter text", ()
   ]);
   expect(history.model.views[0].nodes.at(-1)!.height).toBe(fitted.height);
 });
+
+it("fits new view contents even when the element arrives last in the batch", () => {
+  const model = sampleModel();
+  const element = {
+    ...model.elements[0],
+    id: "process",
+    type: "BusinessProcess",
+    labels: { nl: "Werkgeversmeldingen verwerken" },
+  };
+  const node = {
+    ...model.views[0].nodes[0],
+    id: "small",
+    elementId: element.id,
+    width: 220,
+    height: 64,
+    style: {},
+  };
+  const view = {
+    ...model.views[0],
+    id: "new-view",
+    connections: [],
+    nodes: [node, { ...node, id: "large", height: 180 }],
+  };
+  const history = new History(model);
+  history.apply([
+    { type: "putView", view },
+    { type: "putElement", element },
+  ]);
+  const [small, large] = history.model.views.at(-1)!.nodes;
+  expect(small.height).toBeGreaterThan(64);
+  expect(large.height).toBe(180);
+  expect(node.height).toBe(64);
+});

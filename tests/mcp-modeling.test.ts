@@ -111,17 +111,35 @@ it("MCP discovery, compact edits, dry runs, permissions and resource schemas wor
     const args = {
       projectId: project.id,
       expectedRevision: 1,
-      diagram: modelingGuide.example,
+      diagram: {
+        ...modelingGuide.example,
+        elements: [
+          {
+            ...modelingGuide.example.elements[0],
+            name: "Werkgeversportaal · eHerkenning",
+          },
+          modelingGuide.example.elements[1],
+        ],
+        nodes: [
+          { ...modelingGuide.example.nodes[0], width: 220, height: 64 },
+          modelingGuide.example.nodes[1],
+        ],
+      },
       layout: true,
     };
     expect((await call("apply_diagram", args, "reader")).isError).toBe(true);
     const preview = await call("apply_diagram", { ...args, dryRun: true });
     expect(preview.isError, JSON.stringify(preview)).toBeUndefined();
+    expect(preview._meta.canEditDiagram).toBeUndefined();
     expect(preview._meta.atlasDiagram.views).toHaveLength(1);
     expect(preview._meta.atlasDiagram.source).toBeUndefined();
     expect(preview.structuredContent._meta).toBeUndefined();
     expect(preview.content[0].text).not.toContain("atlasDiagram");
     expect(preview.structuredContent.nodes).toHaveLength(2);
+    const portal = preview.structuredContent.nodes.find(
+      (n: any) => n.id === "portal-node",
+    );
+    expect(portal.height).toBeGreaterThan(64);
     expect(repo.get("owner", project.id).revision).toBe(1);
     expect(repo.get("owner", project.id).model.elements).toHaveLength(0);
     const saved = await call("apply_diagram", args);
@@ -138,6 +156,16 @@ it("MCP discovery, compact edits, dry runs, permissions and resource schemas wor
       discovery.tools.find((t: any) => t.name === "read_diagram")._meta.ui
         .resourceUri,
     ).toBe("ui://archimate/editor.html");
+    expect(diagram.structuredContent.nodes).toContainEqual(
+      expect.objectContaining({ id: "portal-node", height: portal.height }),
+    );
+    expect(diagram._meta.canEditDiagram).toBe(true);
+    const readOnly = await call(
+      "read_diagram",
+      { projectId: project.id, viewId: modelingGuide.example.view.id },
+      "reader",
+    );
+    expect(readOnly._meta.canEditDiagram).toBe(false);
     expect(diagram._meta.atlasDiagram.views[0].id).toBe(
       modelingGuide.example.view.id,
     );

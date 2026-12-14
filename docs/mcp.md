@@ -111,6 +111,11 @@ grid positions unless coordinates or layout are supplied. A patch allows up to
 500 entries in each array and rejects unknown fields and duplicate IDs within
 an array. Canonical validation checks the whole batch before saving.
 
+Both `apply_diagram` and `apply_commands` fit new element occurrences to the
+wrapped name and visible type caption before layout and routing. Supplied sizes
+are minimums on creation. Renaming a shared element fits its occurrences across
+views. Moving or resizing an existing box alone preserves the requested size.
+
 For nesting, annotation objects, relationship-to-relationship connections,
 translations, deletion and arbitrary style changes, use `apply_commands`.
 Its `put*` operations replace their objects, so read and preserve existing fields.
@@ -130,8 +135,11 @@ Use `read_diagram` to show a specific view. Both `read_diagram` and
 result also carries the requested view, its geometry and relevant concepts
 in `_meta.atlasDiagram` for the app. It omits source XML and image data.
 Dry runs display the proposed view as an **Unsaved preview**. A snapshot
-can be explored without a follow-up tool call. Use **Open saved project**
-to fetch the current revision, switch views or edit. Hosts that omit result
+can be explored without a follow-up tool call. For saved diagrams with read
+and write access, `_meta.canEditDiagram` makes **Edit** available directly.
+It fetches the full saved project and checks write permission before enabling
+edits in the requested view. **Open saved project** loads the current revision
+in browse mode and lets you switch views. Hosts that omit result
 metadata need server tool calls to load a saved diagram and can only show a
 validation message for dry runs.
 
@@ -139,13 +147,29 @@ Select a node or connection to inspect its type, documentation and properties.
 **Explore** searches visible items by name or type. The element inspector
 lists related concepts within the available data, which can include relationships
 without a drawn connection. Use `analyze_model` for project-wide questions.
+
+Shift-click elements and connections to add them to or remove them from the
+selection. On touchscreens, toggle **Select multiple** and tap each item.
+**Select neighbors** expands a single selection to directly connected items.
+The inspector lists relationships between selected elements in the available
+model data. Clear the selection with Escape or a click on the canvas background.
+
 The app sends view, revision, preview state and focused IDs to the host via
 `ui/update-model-context`. Selection labels are untrusted model data.
-Unsupported context updates leave inspection available.
+For multiple items, `selections` contains occurrence and element IDs or
+connection and relationship IDs in selection order. Unsupported context
+updates leave inspection available.
 
 The full project opens in browse mode. **Edit** enables movement, creation,
 renaming, connecting and removing occurrences only when the host supports
-tool calls and the project grants write access. Changes save immediately
+tool calls and the project grants write access. Use **Add view** to start a
+diagram, then create elements or place existing ones from **Add to view**.
+Drag selected elements together. Select two elements in source-to-target
+order to connect them, or reverse the direction before choosing a relationship.
+Renaming an element or relationship changes its model label across views.
+**Remove from view** removes selected occurrences, their nested contents
+and attached connections, or selected connections alone. It keeps the
+underlying model concepts. Changes save immediately
 through revision-checked commands. **Done** returns to browsing. Refresh
 after a failed edit. The server checks authorization on every call.
 The app follows the host theme and offers fullscreen where supported.

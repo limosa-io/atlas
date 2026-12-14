@@ -11,6 +11,7 @@ import {
 } from "../packages/core/src/commands.js";
 import {
   duplicateView,
+  nextOccurrencePosition,
   selectionFor,
   searchView,
   addRelated,
@@ -385,4 +386,20 @@ describe("editor safety boundaries", () => {
         ?.nestingRelationshipId,
     ).toBeTruthy();
   });
+});
+
+it("places additional occurrences in rows without overlapping nested content", () => {
+  const view = sampleModel().views[0];
+  const template = view.nodes[0];
+  view.nodes = [];
+  for (let index = 0; index < 6; index++) {
+    const pos = nextOccurrencePosition(view, template);
+    expect(pos).toEqual({
+      x: 60 + (index % 3) * 280,
+      y: 60 + Math.floor(index / 3) * 164,
+    });
+    view.nodes.push({ ...template, id: String(index), ...pos });
+  }
+  view.nodes[5] = { ...view.nodes[5], parentId: "3", x: 560, y: 0 };
+  expect(nextOccurrencePosition(view, template)).toEqual({ x: 60, y: 388 });
 });
