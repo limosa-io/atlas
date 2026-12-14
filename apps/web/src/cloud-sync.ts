@@ -5,6 +5,7 @@ import type {
   ProjectSnapshot,
 } from "../../../packages/core/src/project.js";
 import { apiClient, ApiError } from "./api-client";
+import { projectEvents } from "./project-events";
 import { plain } from "./snapshot";
 export interface Session {
   email: string | null;
@@ -24,6 +25,7 @@ export function cloudSync(
   hooks: {
     generation: () => number;
     workspaceEpoch: () => number;
+    editing?: () => boolean;
     persist: () => Promise<void>;
     replace: (model: Model, location: ProjectLocation) => void;
   },
@@ -53,7 +55,7 @@ export function cloudSync(
   }
   let saving: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let polling: ReturnType<typeof setInterval> | undefined;
+  const events = projectEvents(cloud, session, refreshRemote, conflict);
   async function saveCloud(asCopy = false) {
     while (saving) {
       const epoch = workspaceEpoch();
@@ -108,16 +110,33 @@ export function cloudSync(
       status.value = "Cloud save failed";
     }
   }
+  function paused() {
+    return (
+      saving ||
+      conflict.value ||
+      hooks.editing?.() ||
+      (typeof document !== "undefined" &&
+        document.activeElement?.matches(
+          "input, textarea, [contenteditable=true]",
+        ))
+    );
+  }
   async function refreshRemote() {
-    if (!cloud.value || !session.value.email || saving) return;
+    if (!cloud.value || !session.value.email || paused()) return;
     try {
       const id = cloud.value.id;
       const epoch = workspaceEpoch();
       const p = await api<ProjectSnapshot>(`/api/projects/${id}`);
-      if (epoch !== workspaceEpoch() || !cloud.value || cloud.value.id !== id)
+      if (
+        epoch !== workspaceEpoch() ||
+        !session.value.email ||
+        paused() ||
+        cloud.value?.id !== id
+      )
         return;
-      if (p.revision !== cloud.value.revision) {
+      if (p.revision > cloud.value.revision) {
         if (dirty.value) {
+          cancelScheduled();
           conflict.value = true;
           error.value =
             "Another client changed this project. Reload the cloud revision or save your changes as a copy.";
@@ -135,13 +154,9 @@ export function cloudSync(
     if (session.value.email && cloud.value && !conflict.value)
       timer = setTimeout(() => void saveCloud(), 1200);
   }
-  function start() {
-    clearInterval(polling);
-    polling = setInterval(() => void refreshRemote(), 10000);
-  }
   function dispose() {
     cancelScheduled();
-    clearInterval(polling);
+    events.dispose();
   }
   return {
     api,
@@ -149,7 +164,8 @@ export function cloudSync(
     refreshRemote,
     schedule,
     cancelScheduled,
-    start,
+    start: events.start,
+    presence: events.presence,
     dispose,
   };
 }

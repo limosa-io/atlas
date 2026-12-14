@@ -14,7 +14,7 @@ Start modeling immediately, without an account. Keep projects local, or save the
 
 ## What you can do
 
-- Import ArchiMate Model Exchange XML and native Archi models, including supported ZIP archives.
+- Import ArchiMate Model Exchange XML, native Archi models and ZIP archives, or Limosa Atlas JSON. Select **Don’t show me next time** and then **Choose file…** to skip the format guide in this browser. You can still review each model before opening it.
 - Build views from shared elements and relationships. Rename an element once and update its occurrences across views.
 - Connect elements with guided ArchiMate relationship choices and identify modeling issues with built-in diagnostics.
 - Arrange diagrams with automatic layout, editable connector routes, grouping, nesting, notes and images.

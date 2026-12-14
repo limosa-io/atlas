@@ -10,6 +10,7 @@ import { modelSchema } from "../../../packages/core/src/model.js";
 import { registerAuth } from "./auth.js";
 import type { Config } from "./config.js";
 import { openDatabase, repository } from "./db.js";
+import { liveProjects } from "./live-projects.js";
 import { registerMcp } from "./mcp.js";
 import { registerOAuth } from "./oauth.js";
 import { projectService } from "./projects.js";
@@ -38,7 +39,8 @@ export async function buildApp(cfg: Config) {
       "127.0.0.1",
     ]),
   );
-  const repo = repository(openDatabase(cfg.DATABASE_PATH));
+  const live = liveProjects();
+  const repo = repository(openDatabase(cfg.DATABASE_PATH), live.activity);
   const projects = projectService(repo);
   await app.register(cookie, { secret: cfg.SESSION_SECRET });
   await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
@@ -66,7 +68,8 @@ export async function buildApp(cfg: Config) {
   });
   const auth = registerAuth(app, repo, cfg);
   const authorize = registerOAuth(app, repo, cfg, auth.requireSession);
-  registerMcp(app, repo, authorize, cfg.PUBLIC_URL);
+  live.register(app, repo, auth.session);
+  registerMcp(app, repo, authorize, cfg.PUBLIC_URL, live.activity);
   app.addHook("onSend", async (req, reply, payload) => {
     if (/^\/(?:oauth\/|api\/(?:auth\/|oauth\/|session|grants))/.test(req.url))
       reply.header("Cache-Control", "no-store");

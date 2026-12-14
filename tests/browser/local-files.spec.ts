@@ -52,6 +52,7 @@ test("native import and every export format, cancellation and write failure", as
   }, JSON.stringify(model));
   await page.goto("/");
   await projectAction(page, "Import");
+  await page.getByRole("button", { name: "Choose file…" }).click();
   await page.getByRole("button", { name: "Open imported model" }).click();
   for (const format of ["json", "exchange", "archi", "zip", "svg", "png"]) {
     await projectAction(page, "Export");
@@ -82,7 +83,9 @@ test("native import and every export format, cancellation and write failure", as
     (window as any).fileTest.mode = "fail";
   });
   await page.getByRole("button", { name: "Save export…", exact: true }).click();
-  await expect(page.getByRole("dialog").getByRole("alert")).toContainText("Disk full");
+  await expect(page.getByRole("dialog").getByRole("alert")).toContainText(
+    "Disk full",
+  );
   await expect(
     page.getByRole("button", { name: "Save export…", exact: true }),
   ).toBeEnabled();
@@ -103,6 +106,7 @@ test("unsupported browsers use file input and real downloads", async ({
   await page.goto("/");
   const chooser = page.waitForEvent("filechooser");
   await projectAction(page, "Import");
+  await page.getByRole("button", { name: "Choose file…" }).click();
   await (
     await chooser
   ).setFiles({
@@ -119,4 +123,42 @@ test("unsupported browsers use file input and real downloads", async ({
     .click();
   expect((await download).suggestedFilename()).toMatch(/\.json$/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("import guidance can be skipped across reloads only after continuing", async ({
+  page,
+}, info) => {
+  await page.addInitScript(() => {
+    Object.assign(window, { showOpenFilePicker: undefined });
+  });
+  await page.goto("/");
+  const guide = page.getByRole("dialog", { name: "Import a model" });
+  const skip = guide.getByRole("checkbox", { name: "Don’t show me next time" });
+  await projectAction(page, "Import");
+  for (const term of [
+    ".xml",
+    ".archimate",
+    ".zip",
+    ".json",
+    "Bizzdesign",
+    "BlueDolphin",
+    "Enterprise Architect",
+  ])
+    await expect(guide).toContainText(term);
+  await guide.screenshot({
+    path: `test-results/import-guide-${info.project.name}.png`,
+  });
+  await skip.check();
+  await guide.getByRole("button", { name: "Close dialog" }).click();
+  await projectAction(page, "Import");
+  await expect(skip).not.toBeChecked();
+  await skip.check();
+  const first = page.waitForEvent("filechooser");
+  await guide.getByRole("button", { name: "Choose file…" }).click();
+  await (await first).setFiles([]);
+  await page.reload();
+  const next = page.waitForEvent("filechooser");
+  await projectAction(page, "Import");
+  await (await next).setFiles([]);
+  await expect(guide).toHaveCount(0);
 });

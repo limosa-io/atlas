@@ -125,7 +125,23 @@ export const useEditor = defineStore("editor", () => {
       generation: () => generation,
       workspaceEpoch: () => workspaceEpoch,
       persist,
-      replace,
+      editing: () => pendingEdits > 0,
+      replace(next, location) {
+        const nodes = selected.value;
+        const edges = selectedEdges.value;
+        const previous = view.value.id;
+        replace(next, location);
+        if (previous === view.value.id) {
+          setSelection(
+            nodes.filter((id) =>
+              view.value.nodes.some((node) => node.id === id),
+            ),
+            edges.filter((id) =>
+              view.value.connections.some((edge) => edge.id === id),
+            ),
+          );
+        }
+      },
     },
   );
   const { api, saveCloud, refreshRemote } = sync;
@@ -142,12 +158,18 @@ export const useEditor = defineStore("editor", () => {
   });
   let editQueue = Promise.resolve();
   let editEpoch = 0;
+  let pendingEdits = 0;
   function enqueue(edit: () => void | Promise<void>) {
     const epoch = editEpoch;
-    const run = editQueue.then(() => {
-      if (epoch !== editEpoch) return;
-      return edit();
-    });
+    pendingEdits++;
+    const run = editQueue
+      .then(() => {
+        if (epoch !== editEpoch) return;
+        return edit();
+      })
+      .finally(() => {
+        pendingEdits--;
+      });
     editQueue = run.catch(() => {});
     return run;
   }
@@ -283,6 +305,7 @@ export const useEditor = defineStore("editor", () => {
     await persist();
   }
   return {
+    presence: sync.presence,
     startProject,
     beforeSwitch,
     disconnectCloud,

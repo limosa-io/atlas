@@ -12,7 +12,7 @@ import {
 } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import { inViewpoint } from "../../../packages/core/src/editor.js";
-import { conceptIcons } from "../../../packages/diagram/src/notation.js";
+import ConceptIcon from "../../../packages/diagram/src/ConceptIcon.vue";
 import {
   humanize,
   label,
@@ -209,29 +209,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
           @dblclick="add(e.type, e.id)"
           :title="`${humanize(e.type)} · Double-click to add an occurrence`"
         >
-          <svg
-            class="element-concept-icon"
-            viewBox="0 0 28 24"
-            width="24"
-            height="24"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path
-              :d="conceptIcons[e.type]"
-              :fill="
-                e.type === 'AndJunction'
-                  ? 'currentColor'
-                  : e.type === 'OrJunction'
-                    ? '#ffffff'
-                    : layerColors[g.layer]
-              "
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-            />
-          </svg>
+          <ConceptIcon class="element-concept-icon" :type="e.type" width="24" />
           <button class="element-open" @click.stop="locate(e.id)">
             {{ label(e) || "Untitled" }}
           </button>
@@ -291,29 +269,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
           @dragstart="startPaletteDrag($event, type)"
           @dragend="paletteDragging = false"
         >
-          <svg
-            class="palette-concept-icon"
-            viewBox="0 0 28 24"
-            width="28"
-            height="24"
-            aria-hidden="true"
-            focusable="false"
-          >
-            <path
-              :d="conceptIcons[type]"
-              :fill="
-                type === 'AndJunction'
-                  ? 'currentColor'
-                  : type === 'OrJunction'
-                    ? '#ffffff'
-                    : layerColors[layer]
-              "
-              stroke="currentColor"
-              stroke-width="1.5"
-              stroke-linejoin="round"
-              stroke-linecap="round"
-            />
-          </svg>
+          <ConceptIcon class="palette-concept-icon" :type="type" width="28" />
           <span>{{ humanize(type) }}</span>
         </button>
       </details>
@@ -326,9 +282,11 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
       </div>
     </div>
     <div class="local-note">
-      <FolderOpen :size="16" /><span
-        >{{ store.cloud ? "Changes sync to your cloud project." : "This model stays on this device until you save it to the cloud." }}</span
-      >
+      <FolderOpen :size="16" /><span>{{
+        store.cloud
+          ? "Changes sync to your cloud project."
+          : "This model stays on this device until you save it to the cloud."
+      }}</span>
     </div>
   </aside>
 </template>

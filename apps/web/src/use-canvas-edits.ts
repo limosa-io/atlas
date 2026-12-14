@@ -4,7 +4,10 @@ import {
   applyCommands,
   type Command,
 } from "../../../packages/core/src/commands.js";
-import { alignToGuides } from "../../../packages/core/src/guides.js";
+import {
+  alignToGuides,
+  type AlignmentGuide,
+} from "../../../packages/core/src/guides.js";
 import {
   uid,
   type Point,
@@ -40,10 +43,10 @@ export function useCanvasEdits(
 ) {
   const { snapToGrid, viewport, geometryEpoch, apply, safely, requestNest } =
     options;
-  const guides = ref<{ axis: "x" | "y"; position: number }[]>([]);
+  const guides = shallowRef<AlignmentGuide[]>([]);
   const cancelledNodeDrag = ref(false);
   function dragPreview(event: NodeDragEvent) {
-    if (snapToGrid.value || event.nodes.length !== 1) {
+    if (cancelledNodeDrag.value || event.nodes.length !== 1) {
       guides.value = [];
       return;
     }
@@ -53,7 +56,7 @@ export function useCanvasEdits(
       n.id,
       n.position.x,
       n.position.y,
-      6 / viewport.value.zoom,
+      snapToGrid.value ? 0 : 6 / viewport.value.zoom,
     );
     guides.value = result.guides;
   }

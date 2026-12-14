@@ -2,96 +2,12 @@ import { wrapText, textFontSize } from "../../core/src/text-sizing.js";
 export { wrapText } from "../../core/src/text-sizing.js";
 import { humanize, layerColors, layerOf } from "../../core/src/model.js";
 
+import { glyph, glyphPaths } from "./glyphs.js";
+export { conceptIcons, symbolConcepts } from "./glyphs.js";
+
 // Versioned notation data shared by the interactive and exported figures.
 export const NOTATION_VERSION = "3.2";
-export const symbolConcepts = [
-  "BusinessActor",
-  "BusinessRole",
-  "ApplicationComponent",
-  "Node",
-  "Device",
-  "Artifact",
-];
-const box = "M3 3H25V21H3Z";
-const process = "M3 8H17V3L26 12L17 21V16H3Z";
-const fn = "M4 20V4H24V20M4 10H24";
-const service = "M8 5H20A7 7 0 0 1 20 19H8A7 7 0 0 1 8 5Z";
-const event = "M3 4H21L27 12L21 20H3L9 12Z";
-// ArchiMate 3.2 N221 reference cards: two semicircles with facing flat sides.
-const interaction = "M12 3A9 9 0 0 0 12 21ZM16 3A9 9 0 0 1 16 21Z";
-const collaboration =
-  "M11 3A9 9 0 1 0 11 21A9 9 0 1 0 11 3M17 3A9 9 0 1 0 17 21A9 9 0 1 0 17 3";
-const iface = "M14 3A6 6 0 1 0 14 15A6 6 0 1 0 14 3M14 15V23";
-const object = "M3 3H25V21H3ZM3 8H25";
-const cube = "M3 8L9 3H25V17L19 22H3ZM3 8H19V22M19 8L25 3";
-export const conceptIcons: Record<string, string> = {
-  Resource: box + "M7 7H21V17H7Z",
-  Capability: "M3 5H25V19H3ZM8 5V19M20 5V19",
-  ValueStream: "M3 4H20L27 12L20 20H3L10 12Z",
-  CourseOfAction: "M3 20L13 4H25L15 20ZM5 15H20",
-  BusinessActor:
-    "M14 2A3 3 0 1 0 14 8A3 3 0 1 0 14 2M14 8V16M6 11H22M14 16L7 23M14 16L21 23",
-  // Explicit elliptical radii keep both ends inside the 28 × 24 icon viewport.
-  BusinessRole: "M7 3H21A4 9 0 0 1 21 21H7A4 9 0 0 1 7 3ZM7 3A4 9 0 0 1 7 21",
-  BusinessCollaboration: collaboration,
-  BusinessInterface: iface,
-  BusinessProcess: process,
-  BusinessFunction: fn,
-  BusinessInteraction: interaction,
-  BusinessEvent: event,
-  BusinessService: service,
-  BusinessObject: object,
-  Contract: object + "M8 12H20M8 16H17",
-  Product: box + "M3 8H14V3",
-  Representation: "M3 3H25V18Q20 24 14 18Q8 13 3 19Z",
-  ApplicationComponent: "M8 3H25V21H8ZM3 7H13V11H3ZM3 14H13V18H3Z",
-  ApplicationCollaboration: collaboration,
-  ApplicationInterface: iface,
-  ApplicationFunction: fn,
-  ApplicationProcess: process,
-  ApplicationInteraction: interaction,
-  ApplicationEvent: event,
-  ApplicationService: service,
-  DataObject: object,
-  Node: cube,
-  Device: "M3 3H25V18H3ZM8 22H20M14 18V22",
-  SystemSoftware:
-    "M7 3H21A4 4 0 0 1 21 21H7A4 4 0 0 1 7 3ZM7 3A4 4 0 0 1 7 21M7 8H21",
-  TechnologyCollaboration: collaboration,
-  TechnologyInterface: iface,
-  TechnologyFunction: fn,
-  TechnologyProcess: process,
-  TechnologyInteraction: interaction,
-  TechnologyEvent: event,
-  TechnologyService: service,
-  Path: "M2 12H26M7 7L2 12L7 17M21 7L26 12L21 17",
-  CommunicationNetwork: "M14 3L3 20H25ZM8 12H20M14 3V20",
-  Artifact: "M5 2H18L24 8V22H5ZM18 2V8H24",
-  Equipment: "M3 20V10H8V4H19V10H25V20ZM8 10H19M8 15H19",
-  Facility: "M3 21V9L14 2L25 9V21ZM11 21V14H17V21",
-  DistributionNetwork:
-    "M3 3H9V9H3ZM19 15H25V21H19ZM3 15H9V21H3ZM6 9V15M9 6H22V15M9 18H19",
-  Material: "M3 5H25V19H3ZM3 5L25 19M25 5L3 19",
-  Stakeholder: "M4 21V15Q14 9 24 15V21ZM14 2A5 5 0 1 0 14 12A5 5 0 1 0 14 2",
-  Driver: "M3 12A11 9 0 1 0 25 12A11 9 0 1 0 3 12M14 5V12L21 16",
-  Assessment: "M4 5H24V19H4ZM9 8V16M19 8V16M9 12H19",
-  Goal: "M3 12A11 9 0 1 0 25 12A11 9 0 1 0 3 12M8 12A6 5 0 1 0 20 12A6 5 0 1 0 8 12",
-  Outcome: "M3 12A11 9 0 1 0 25 12A11 9 0 1 0 3 12M8 12L12 16L21 7",
-  Principle: "M5 3H23V21H5ZM10 7V17M18 7V17M10 12H18",
-  Requirement: "M3 5H25V19H3ZM8 12H20M14 7V17",
-  Constraint: "M3 5H25V19H3ZM8 12H20",
-  Meaning: "M3 7Q5 1 11 5Q17 0 23 5Q29 9 23 14Q26 23 17 20Q9 25 5 19Q0 16 3 7Z",
-  Value: "M3 12A11 8 0 1 0 25 12A11 8 0 1 0 3 12",
-  WorkPackage: box + "M7 3V8H21V3",
-  Deliverable: box + "M8 4V20M3 9H25",
-  ImplementationEvent: event,
-  Plateau: "M3 9L10 3H25L18 9ZM3 9V15L18 21L25 15V3M18 9V21",
-  Gap: "M3 4H11V20H3M25 4H17V20H25M11 12H17",
-  Grouping: "M3 21V3H15L19 7H25V21Z",
-  Location: "M14 22L5 11A9 9 0 0 1 23 11ZM14 5A3 3 0 1 0 14 11A3 3 0 1 0 14 5",
-  AndJunction: "M14 3A9 9 0 1 0 14 21A9 9 0 1 0 14 3",
-  OrJunction: "M14 3A9 9 0 1 0 14 21A9 9 0 1 0 14 3",
-};
+
 export const escapeXml = (s: unknown) =>
   String(s ?? "").replace(
     /[&<>"']/g,
@@ -163,32 +79,44 @@ export function figureSvg(data: any, width: number, height: number): string {
   const junction = /^(And|Or)Junction$/.test(concept);
   if (junction)
     return `<circle cx="${w / 2}" cy="${h / 2}" r="${Math.max(1, Math.min(w, h) / 2 - 2)}" fill="${concept === "AndJunction" ? s.stroke : "#ffffff"}" stroke="${s.stroke}" stroke-width="${s.lineWidth}"/>`;
-  if (
-    data.style?.notation === "symbol" &&
-    symbolConcepts.includes(concept) &&
-    !data.container
-  ) {
-    const lines = wrapText(data.label || "Untitled", w - 16, s.size),
+  const mark = kind === "element" ? glyph(concept) : undefined;
+  const draw = (fill: string, strokeWidth: number) =>
+    mark
+      ? `<g color="${s.stroke}" fill="${fill}" stroke="${s.stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round" stroke-linecap="round">${glyphPaths(mark)}</g>`
+      : "";
+  if (data.style?.notation === "symbol" && mark && !data.container) {
+    const lines = wrapText(
+        data.label || "Untitled",
+        Math.max(1, w - 16),
+        s.size,
+      ),
       textHeight = lines.length * s.size * 1.35;
-    const iconHeight = Math.max(16, h - textHeight - 12),
-      scale = Math.min((w - 16) / 28, iconHeight / 24);
-    return `<path d="${conceptIcons[concept]}" transform="translate(${(w - 28 * scale) / 2},4) scale(${scale})" fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.lineWidth / scale}"/><text font-family="ui-sans-serif, system-ui, sans-serif" font-size="${s.size}" fill="${s.text}" text-anchor="middle">${lines.map((l, i) => `<tspan x="${w / 2}" y="${iconHeight + 12 + i * s.size * 1.35}">${escapeXml(l)}</tspan>`).join("")}</text>`;
+    const iconHeight = Math.max(16, h - textHeight - 16),
+      scale = Math.min(Math.max(1, w - 16) / 28, iconHeight / 24);
+    // Only unstyled symbols follow the editor theme. Export uses the explicit
+    // SVG presentation attributes and remains independent of the UI theme.
+    const autoInk = !data.style?.lineColor && !data.style?.fillColor;
+    const autoText = !data.style?.fontColor && !data.style?.font?.color;
+    return `<g style="--symbol-fill:${s.fill}" class="${autoInk ? "symbol-default-ink" : ""}" transform="translate(${(w - 28 * scale) / 2},4) scale(${scale})">${draw(s.fill, Math.min(1.6, s.lineWidth / scale))}</g><text class="${autoText ? "symbol-default-label" : ""}" font-family="ui-sans-serif, system-ui, sans-serif" font-size="${s.size}" fill="${s.text}" text-anchor="middle">${lines.map((l, i) => `<tspan x="${w / 2}" y="${iconHeight + 16 + i * s.size * 1.35}">${escapeXml(l)}</tspan>`).join("")}</text>`;
   }
-  const behavior = /Process|Function|Interaction|Service|ValueStream/.test(
-    concept,
-  );
-  const textOnly = kind === "text";
+  const behavior =
+    /Process|Function|Interaction|Service|Event|ValueStream|Capability|CourseOfAction/.test(
+      concept,
+    );
+  const cut = Math.max(0, Math.min(8, (w - 2) / 3, (h - 2) / 3));
   const shape =
     data.shape === "ellipse"
       ? `<ellipse cx="${w / 2}" cy="${h / 2}" rx="${w / 2 - 1}" ry="${h / 2 - 1}"`
-      : `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="${behavior ? 14 : 0}"`;
-  const border = textOnly
-    ? ""
-    : `${shape} fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.lineWidth}"${kind === "group" || kind === "note" ? ' stroke-dasharray="5 3"' : ""}/>`;
-  const icon =
-    kind === "element" && conceptIcons[concept]
-      ? `<svg x="${w - 34}" y="6" width="28" height="24" viewBox="0 0 28 24"><path d="${conceptIcons[concept]}" fill="none" stroke="${s.stroke}" stroke-width="1.3"/></svg>`
-      : "";
+      : layerOf(concept) === "Motivation"
+        ? `<path d="M${1 + cut} 1H${w - 1 - cut}l${cut} ${cut}V${h - 1 - cut}l-${cut} ${cut}H${1 + cut}l-${cut} -${cut}V${1 + cut}Z"`
+        : `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="${behavior ? 14 : 0}"`;
+  const border =
+    kind === "text"
+      ? ""
+      : `${shape} fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.lineWidth}"${kind === "group" || kind === "note" || concept === "Grouping" ? ' stroke-dasharray="5 3"' : ""}/>`;
+  const icon = mark
+    ? `<svg x="${w - 34}" y="6" width="28" height="24" viewBox="0 0 28 24">${draw("none", 1.3)}</svg>`
+    : "";
   const image =
     kind === "image" &&
     /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(

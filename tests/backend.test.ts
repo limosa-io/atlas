@@ -417,3 +417,49 @@ it("MCP mutations enforce project scope, atomic validation and expected revision
     await app.close();
   }
 });
+
+it("streams committed revisions only to current project owners with active sessions", async () => {
+  const { app, repo } = await buildApp(
+    configSchema.parse({ DATABASE_PATH: ":memory:", NODE_ENV: "test" }),
+  );
+  try {
+    for (const id of ["owner", "other"]) {
+      repo.db
+        .prepare("INSERT INTO accounts VALUES(?,?)")
+        .run(id, id + "@example.org");
+      repo.db
+        .prepare("INSERT INTO sessions VALUES(?,?,?,?)")
+        .run(hash(id), id, "csrf", Date.now() + 60000);
+    }
+    const p = repo.create("owner", sampleModel());
+    const url = "/api/projects/" + p.id + "/events";
+    expect((await app.inject(url)).statusCode).toBe(401);
+    expect(
+      (await app.inject({ url, cookies: { session: "other" } })).statusCode,
+    ).toBe(404);
+    const res = await app.inject({
+      url,
+      cookies: { session: "owner" },
+      payloadAsStream: true,
+    });
+    expect(res.headers["content-type"]).toMatch(/text\/event-stream/);
+    const events = res.stream()[Symbol.asyncIterator]();
+    async function read() {
+      const { value } = await events.next();
+      return JSON.parse(value.toString().slice(6));
+    }
+    expect(await read()).toEqual({ revision: 1, others: 0, mcpMs: 0 });
+    expect(() => repo.save("owner", p.id, 2, p.model)).toThrow(
+      "newer revision",
+    );
+    repo.save("owner", p.id, 1, p.model, { actor: "grant" });
+    const update = await read();
+    expect(update.revision).toBe(2);
+    expect(update.mcpMs).toBeGreaterThan(0);
+    repo.db.prepare("DELETE FROM sessions").run();
+    repo.save("owner", p.id, 2, p.model);
+    expect((await events.next()).done).toBe(true);
+  } finally {
+    await app.close();
+  }
+});

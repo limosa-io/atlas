@@ -1096,6 +1096,40 @@ async function createProject() {
   });
   busy.value = false;
 }
+const importPreference = "atlas-skip-import-guide";
+const skipImportGuide = ref(false);
+let skipForSession = false;
+
+function startImport() {
+  if (!skipForSession) {
+    try {
+      skipForSession = localStorage.getItem(importPreference) === "true";
+    } catch {
+      // The guide still works when browser storage is blocked.
+    }
+  }
+  if (skipForSession) chooseImportFile();
+  else {
+    skipImportGuide.value = false;
+    modal.value = "import-guide";
+  }
+}
+
+function chooseImportFile() {
+  if (modal.value === "import-guide") {
+    if (skipImportGuide.value) {
+      skipForSession = true;
+      try {
+        localStorage.setItem(importPreference, "true");
+      } catch {
+        // Keep the preference for this session.
+      }
+    }
+    closeDialog();
+  }
+  void files.chooseFile(() => fileInput.value?.click());
+}
+
 function closeDialog() {
   if (["oauth-login", "consent"].includes(modal.value))
     void workspace.cancelAuthorization();
@@ -1160,10 +1194,15 @@ onMounted(async () => {
       <div class="project-heading">
         <strong>{{ label(store.view) }}</strong>
         <span v-if="compact" class="compact-status"
-          ><span class="status-dot" />{{
-            busy ? "Working…" : store.status
-          }}</span
-        >
+          ><span class="status-dot" />
+          <span
+            v-if="store.presence && !busy && !store.dirty && !store.error"
+            class="live-status"
+            role="status"
+            >{{ store.presence }}</span
+          >
+          <template v-else>{{ busy ? "Working…" : store.status }}</template>
+        </span>
       </div>
     </header>
     <div
@@ -1198,10 +1237,15 @@ onMounted(async () => {
           >
             {{ store.model.name }}</button
           ><span class="save-state"
-            ><span class="status-dot" />{{
+            ><span class="status-dot" />
+            <span v-if="store.presence" class="live-status" role="status">{{
+              store.presence
+            }}</span>
+            <span v-else>{{
               store.cloud ? "Cloud project" : "Local project"
-            }}<span class="save-detail"> · {{ store.status }}</span></span
-          >
+            }}</span>
+            <span class="save-detail"> · {{ store.status }}</span>
+          </span>
         </div>
         <button
           v-if="compact"
@@ -1241,10 +1285,7 @@ onMounted(async () => {
 
       <div class="toolbar" :inert="!!modal">
         <div class="toolbar-group">
-          <button
-            :disabled="busy"
-            @click="files.chooseFile(() => fileInput?.click())"
-          >
+          <button :disabled="busy" @click="startImport">
             <Upload :size="16" /><span>Import</span></button
           ><button
             @click="
@@ -1641,6 +1682,7 @@ onMounted(async () => {
         <svg
           v-if="guides.length"
           class="alignment-guides"
+          aria-hidden="true"
           :style="{
             top: `${canvasPane?.querySelector<HTMLElement>('.vue-flow')?.offsetTop ?? 0}px`,
           }"
@@ -1649,15 +1691,17 @@ onMounted(async () => {
             :transform="`translate(${viewport.x},${viewport.y}) scale(${viewport.zoom})`"
           >
             <line
-              v-for="(g, i) in guides"
-              :key="i"
-              :x1="g.axis === 'x' ? g.position : -100000"
-              :x2="g.axis === 'x' ? g.position : 100000"
-              :y1="g.axis === 'y' ? g.position : -100000"
-              :y2="g.axis === 'y' ? g.position : 100000"
-              stroke="#245c52"
-              :stroke-width="1 / viewport.zoom"
-              stroke-dasharray="5 5"
+              v-for="g in guides"
+              :key="g.axis"
+              :data-axis="g.axis"
+              :x1="g.axis === 'x' ? g.position : g.start - 14 / viewport.zoom"
+              :x2="g.axis === 'x' ? g.position : g.end + 14 / viewport.zoom"
+              :y1="g.axis === 'y' ? g.position : g.start - 14 / viewport.zoom"
+              :y2="g.axis === 'y' ? g.position : g.end + 14 / viewport.zoom"
+              stroke="var(--alignment-guide)"
+              vector-effect="non-scaling-stroke"
+              stroke-width="2"
+              stroke-dasharray="6 3"
             />
           </g>
         </svg>
@@ -1797,6 +1841,7 @@ onMounted(async () => {
         }"
         role="dialog"
         aria-modal="true"
+        :aria-labelledby="modal === 'import-guide' ? 'import-title' : undefined"
         :aria-label="modal === 'cloud' ? 'Cloud storage' : modal"
         tabindex="-1"
       >
@@ -2021,6 +2066,34 @@ onMounted(async () => {
           @saved="finishConnected"
           @cancel="closeDialog"
         />
+        <template v-if="modal === 'import-guide'">
+          <h2 id="import-title">Import a model</h2>
+          <h3>ArchiMate Model Exchange (.xml)</h3>
+          <p>
+            Export your model in ArchiMate Model Exchange File Format (AMEFF)
+            from Bizzdesign Horizzon, Sparx Enterprise Architect or Archi.
+          </p>
+          <p>
+            In BlueDolphin, open an Architecture view and choose
+            <strong>Download → AMEFF</strong>. The separate BlueDolphin AMEFF
+            option only works in BlueDolphin.
+          </p>
+          <h3>Archi and Limosa Atlas files</h3>
+          <p>
+            You can also open an Archi model (.archimate), an Archi archive
+            (.zip) or a Limosa Atlas export (.json).
+          </p>
+          <p>Choose a file up to 20 MB to review it before importing.</p>
+          <div class="import-actions">
+            <label class="check-label">
+              <input v-model="skipImportGuide" type="checkbox" />
+              Don’t show me next time
+            </label>
+            <button class="primary" :disabled="busy" @click="chooseImportFile">
+              Choose file…
+            </button>
+          </div>
+        </template>
         <FileDialogs
           @explored="openExploredView"
           :modal="modal"
@@ -2062,7 +2135,7 @@ onMounted(async () => {
           </button></template
         >
         <WorkspaceDialogs
-          @import="files.chooseFile(() => fileInput?.click())"
+          @import="startImport"
           @export="files.exportProject"
           v-model:modal="modal"
           v-model:notice="notice"

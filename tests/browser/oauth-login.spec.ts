@@ -46,6 +46,8 @@ const test = base.extend<{ oauth: Context }>({
     await page.route(/\/(?:api|oauth)\//, async (route) => {
       const req = route.request();
       const url = new URL(req.url());
+      // inject buffers responses and cannot proxy a persistent event stream.
+      if (url.pathname.endsWith("/events")) return route.fulfill({ status: 204 });
       const response = await ctx.app.inject({
         method: req.method() as any,
         url: url.pathname + url.search,
@@ -260,6 +262,7 @@ test("design library saves new designs and imports and exports another project",
   await projectAction(page, "Cloud & account");
   const chooser = page.waitForEvent("filechooser");
   await button("Import").click();
+  await button("Choose file…").click();
   await (
     await chooser
   ).setFiles({

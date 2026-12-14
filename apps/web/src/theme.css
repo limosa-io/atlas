@@ -25,6 +25,7 @@
   --error-border: #edc1be;
   --grid: #d9dfe4;
   --diagram-line: #536477;
+  --alignment-guide: #783bc2;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -53,6 +54,7 @@
   --error-border: #a36565;
   --grid: #3a4b58;
   --diagram-line: #acbdc9;
+  --alignment-guide: #bd94ff;
 }
 .theme-toggle {
   flex-shrink: 0;
@@ -78,4 +80,14 @@
 /* Model fills and text retain their authored colors in either theme. */
 :root[data-theme="dark"] .archi-node.group {
   background: #d3dee6e6 !important;
+}
+
+/* Standalone symbols sit directly on the canvas, without a layer-colored box. */
+:root[data-theme="dark"] .symbol-default-label {
+  fill: var(--ink);
+}
+:root[data-theme="dark"] .symbol-default-ink > g {
+  color: var(--ink);
+  stroke: currentColor;
+  fill: color-mix(in srgb, var(--symbol-fill) 33%, var(--panel));
 }

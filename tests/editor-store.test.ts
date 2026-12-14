@@ -278,3 +278,54 @@ it("keeps a failed first cloud save available locally", async () => {
   expect(store.error).toContain("Offline");
   expect(mocks.save.mock.calls.at(-1)?.[0].model.name).toBe("Local fallback");
 });
+
+it("follows live revisions, preserves selection and protects unsaved edits", async () => {
+  const close = vi.fn();
+  let send!: (revision: number, mcpMs?: number) => void;
+  vi.stubGlobal(
+    "EventSource",
+    class {
+      close = close;
+      onmessage!: (event: { data: string }) => void;
+      constructor(url: string) {
+        expect(url).toBe("/api/projects/project/events");
+        send = (revision, mcpMs = 0) =>
+          this.onmessage({
+            data: JSON.stringify({ revision, others: 0, mcpMs }),
+          });
+      }
+    },
+  );
+  const remote = sampleModel();
+  remote.name = "Updated remotely";
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({ email: "owner@example.org" }))
+    .mockResolvedValueOnce(
+      Response.json({ model: remote, id: "project", revision: 2 }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ model: remote, id: "project", revision: 3 }),
+    );
+  vi.stubGlobal("fetch", request);
+  store.replace(sampleModel(), { id: "project", revision: 1 });
+  store.setSelection(["node-0"]);
+  await store.loadSession();
+  send(1, 30000);
+  expect(store.presence).toContain("MCP");
+  expect(request).toHaveBeenCalledTimes(1);
+  send(2, 30000);
+  await vi.advanceTimersByTimeAsync(0);
+  expect(store.model.name).toBe(remote.name);
+  expect(store.selected).toEqual(["node-0"]);
+  expect(store.dirty).toBe(false);
+  await store.apply([{ type: "renameModel", name: "Mine" }]);
+  send(3, 30000);
+  await vi.advanceTimersByTimeAsync(2000);
+  expect(store.model.name).toBe("Mine");
+  expect(store.conflict).toBe(true);
+  expect(request).toHaveBeenCalledTimes(3);
+  await store.disconnectCloud();
+  expect(close).toHaveBeenCalledOnce();
+  expect(store.presence).toBe("");
+});

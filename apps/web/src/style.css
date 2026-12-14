@@ -213,6 +213,11 @@ textarea::placeholder {
   align-items: center;
   gap: 5px;
 }
+.live-status {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+}
 .status-dot {
   width: 6px;
   height: 6px;
@@ -751,6 +756,16 @@ dd {
   align-items: center;
   font-size: 13px;
   line-height: 1.5;
+}
+.import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.import-actions label {
+  margin: 0;
 }
 .provider-buttons {
   display: flex;

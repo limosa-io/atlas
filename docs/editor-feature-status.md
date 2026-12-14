@@ -32,8 +32,11 @@ Removing an occurrence or connector affects the view; model deletion remains sep
 Dependent visual connectors are removed with their visual endpoint, while model
 relationships survive view-only deletion.
 
-Grid spacing and snap spacing share a configurable interval. With grid snapping disabled,
-smart guides align sibling edges and centers. Automatic layout processes nested sibling
+Grid spacing and snap spacing share a configurable interval. Drag one component to see dashed
+guides where its edges or center line up with siblings. At a row and column intersection,
+both guides appear together. With grid snapping on, guides
+show exact matches and the grid controls placement. With it off, dropping within six
+screen pixels snaps the component to the guide. Automatic layout processes nested sibling
 groups bottom-up. Selected-region layout leaves unrelated and locked objects fixed;
 it places the selected region beside fixed siblings. Preview can be applied or cancelled.
 Manual connector points remain user-controlled. Container routing can allow body crossings

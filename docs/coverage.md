@@ -107,20 +107,27 @@ the existing matrix and command diagnostics remain authoritative for this editor
 The Open Group specification URLs were inaccessible during this review; C226
 normative verification remains outstanding.
 
-Business Role glyph clipping: its end arcs use explicit elliptical radii to stay
-inside the shared 28 × 24 viewport, including stroke padding. This geometry fix
-applies to palette, canvas and export rendering; it does not establish normative
-notation conformance.
+### Element notation
 
-Location glyph clipping: the pin uses a semicircular top and inset tip, keeping
-the complete outline and inner ring within the shared icon viewport.
+The shared glyph registry follows the figures in The Open Group’s
+[ArchiMate 3.2 Specification Reference Cards, N221, pp. 2–13](https://barbierdarnal.com/Enterprise_Architect/Clinique/ArchiMate_3.2_Specification_notation.pdf).
+Paths are hand-drawn for a 28 × 24 viewport. Stroke weights, spacing, colors and
+the simplified details of small icons are Atlas rendering choices. This visual
+comparison does not establish C226 conformance or validate relationship markers.
 
-Interaction glyph: replaced the two rectangular halves with two semicircles and
-a vertical gap, checked visually against the Business Interaction notation on
-page 7 of The Open Group’s [ArchiMate 3.2 reference cards (N221, Chinese edition)](https://www.opengroup.org.cn/sites/default/files/N221C_%E6%97%A0%E6%B0%B4%E5%8D%B0%E7%89%88.pdf).
-Application and Technology Interaction use the same symbol on pages 8 and 10;
-all three concepts reuse this shared glyph. This
-focused reference-card check does not complete the broader C226 notation review.
+The palette, model navigator, connected-element picker, canvas and SVG export
+use the same glyph definitions. All 60 elements support standalone symbols.
+Containers retain the labeled frame to keep children visible. AND and OR
+junctions remain filled and hollow circles. Dark mode adjusts palette colors
+and unstyled standalone symbols on the web canvas. SVG export retains the
+theme-independent presentation attributes.
+
+Run `npx playwright test notation.spec.ts` against the shared preview after a
+build. The test checks palette bounds on desktop and mobile. Each desktop
+gallery row shows the palette icon, labeled figure and standalone symbol.
+Review the [light](../tests/browser/notation.spec.ts-snapshots/notation-light-desktop-linux.png)
+and [dark](../tests/browser/notation.spec.ts-snapshots/notation-dark-desktop-linux.png)
+Chromium baselines before accepting snapshot changes.
 
 
 OAuth flow verification: automated checks cover anonymous client details without

@@ -11,7 +11,8 @@ import type { Grant } from "./oauth.js";
 import { processModel } from "./processing.js";
 import { projectService } from "./projects.js";
 import { registerModelingTools } from "./mcp-modeling.js";
-export function createServer(repo: Repository, grant: Grant) {
+type Activity = (id: string, revision: number, mcp: boolean) => void;
+export function createServer(repo: Repository, grant: Grant, activity?: Activity) {
   const projects = projectService(repo);
   const grants = grantRepository(repo);
   const server = new McpServer(
@@ -30,7 +31,9 @@ export function createServer(repo: Repository, grant: Grant) {
         Error("This grant does not allow access to the project."),
         { code: "forbidden" },
       );
-    return repo.get(grant.owner, id);
+    const project = repo.get(grant.owner, id);
+    activity?.(id, project.revision, true);
+    return project;
   };
   const result = ({ _meta, ...value }: any) => {
     const data = value?.model
@@ -376,6 +379,7 @@ export function registerMcp(
   repo: Repository,
   authorize: (req: FastifyRequest) => Grant,
   publicUrl: string,
+  activity?: Activity,
 ) {
   app.all("/mcp", async (req, reply) => {
     let grant: Grant;
@@ -391,7 +395,7 @@ export function registerMcp(
     if (req.headers.origin && req.headers.origin !== new URL(publicUrl).origin)
       return reply.code(403).send({ error: "origin-not-allowed" });
     const handler = toNodeHandler(
-      createMcpHandler(() => createServer(repo, grant)),
+      createMcpHandler(() => createServer(repo, grant, activity)),
     );
     reply.hijack();
     await handler(req.raw, reply.raw, req.body);

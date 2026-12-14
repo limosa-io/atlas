@@ -44,7 +44,10 @@ export function openDatabase(path: string) {
   }
   return db;
 }
-export function repository(db: Database.Database) {
+export function repository(
+  db: Database.Database,
+  onSaved?: (id: string, revision: number, mcp: boolean) => void,
+) {
   const get = (owner: string, id: string): ProjectSnapshot => {
     const row = db
       .prepare("SELECT * FROM projects WHERE id=? AND owner_id=?")
@@ -95,8 +98,8 @@ export function repository(db: Database.Database) {
     revision: number,
     input: unknown,
     mutation: MutationMetadata = { actor: "browser" },
-  ) =>
-    db.transaction(() => {
+  ) => {
+    const saved = db.transaction(() => {
       const current = get(owner, id);
       if (current.revision !== revision)
         throw new RepositoryError(
@@ -130,6 +133,9 @@ export function repository(db: Database.Database) {
         );
       return get(owner, id);
     })();
+    onSaved?.(id, saved.revision, mutation.actor !== "browser");
+    return saved;
+  };
   return {
     db,
     get,

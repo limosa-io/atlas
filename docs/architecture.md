@@ -33,7 +33,11 @@ The web editor mounts after local recovery or initial sample routing. Session lo
 
 Local writes are serialized; recovery and project snapshots retain their existing IndexedDB representation. When signed in, starting a new model, accepting an import or opening an example copy creates a cloud project. Recovery and local copies never trigger an upload. Subsequent cloud saves are debounced and revision checked. Project switches flush pending edits. The design library loads visible previews from authorized project snapshots and uses the shared SVG renderer. Exporting a library model leaves the active workspace intact. A workspace epoch additionally prevents late responses from a previously opened project from affecting the active workspace, including when both copies share a model ID. Conflicts preserve local changes and allow reload or save-as-copy.
 
-Worker clients correlate requests and clean up timers on success, failure and cancellation. Routing uses a separately terminable worker. Store disposal stops cloud timers and polling, terminates workers and closes local storage after queued persistence completes.
+Signed-in editors subscribe to `GET /api/projects/:id/events` for the active cloud project. The API checks ownership on entry and rechecks sessions before broadcasting. Server-sent events carry the revision, other browser connection count and remaining time for recent MCP activity. Authorized project reads and writes through MCP count as activity for 30 seconds. Presence is local to one API process and covers the project across all views.
+
+Committed writes trigger an immediate notification. A 15-second heartbeat checks SQLite for missed changes. The browser fetches newer snapshots through the existing project endpoint, defers refresh during edits and preserves the active view and surviving selections. Accepting a replacement resets undo history. Concurrent local changes use the existing conflict flow. If streaming fails, the editor retries the stream and checks for changes every ten seconds. Local projects never subscribe.
+
+Worker clients correlate requests and clean up timers on success, failure and cancellation. Routing uses a separately terminable worker. Store disposal closes the event stream and stops cloud timers, terminates workers and closes local storage after queued persistence completes.
 
 ## Dependency and compatibility rules
 
