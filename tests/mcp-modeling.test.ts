@@ -7,7 +7,11 @@ import { modelingGuide } from "../apps/api/src/mcp-modeling.js";
 
 it("MCP discovery, compact edits, dry runs, permissions and resource schemas work over HTTP", async () => {
   const { app, repo } = await buildApp(
-    configSchema.parse({ DATABASE_PATH: ":memory:", NODE_ENV: "test" }),
+    configSchema.parse({
+      DATABASE_PATH: ":memory:",
+      NODE_ENV: "test",
+      PUBLIC_URL: "https://atlas.example.org",
+    }),
   );
   try {
     repo.db
@@ -53,6 +57,27 @@ it("MCP discovery, compact edits, dry runs, permissions and resource schemas wor
     }
     const call = (name: string, args: any, token = "writer") =>
       rpc("tools/call", { name, arguments: args }, token);
+    const { serverInfo } = await rpc("initialize", {
+      protocolVersion: "2025-11-25",
+      capabilities: {},
+      clientInfo: { name: "test", version: "1" },
+    });
+    expect(serverInfo).toMatchObject({
+      title: "Limosa Atlas",
+      websiteUrl: "https://atlas.example.org",
+      icons: [
+        {
+          src: "https://atlas.example.org/brand/atlas-mark.png",
+          mimeType: "image/png",
+          sizes: ["512x512"],
+        },
+        {
+          src: "https://atlas.example.org/brand/atlas-mark.svg",
+          mimeType: "image/svg+xml",
+          sizes: ["any"],
+        },
+      ],
+    });
     const discovery = await rpc("tools/list");
     expect(discovery.tools.map((t: any) => t.name)).toEqual(
       expect.arrayContaining([

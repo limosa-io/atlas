@@ -2,6 +2,8 @@
 
 Build and start the application behind HTTPS. Configure the client with `https://YOUR_HOST/mcp`, using Streamable HTTP and OAuth.
 
+During initialization, Atlas advertises its PNG and SVG icons in `serverInfo.icons` using the configured `PUBLIC_URL`. Keep `/brand/atlas-mark.png`, `/brand/atlas-mark.svg` and `/favicon.ico` publicly accessible. If a client manages its own app icon, use the 512 × 512 PNG from `apps/web/public/brand/atlas-mark.png`.
+
 Discovery endpoints:
 
 - `/.well-known/oauth-protected-resource`
