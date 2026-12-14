@@ -351,3 +351,20 @@ it("preserves invalid imported relationships and reports their missing endpoints
     imported.issues.some((issue) => issue.includes("endpoint does not exist")),
   ).toBe(true);
 });
+
+it("validates empty and isolated views before and after rebuilding Exchange XML", async () => {
+  const { validateExchange } =
+    await import("../packages/adapters/src/validate.js");
+  for (const model of [emptyModel(), sampleModel()]) {
+    const view = model.views[0];
+    view.nodes = view.nodes.slice(0, 1);
+    view.connections = [];
+    const xml = exportFile(model, "exchange", true, [view.id]).xml;
+    await validateExchange(xml);
+    const copy = importFile(xml).model;
+    expect(copy.elements).toHaveLength(view.nodes.length);
+    expect(copy.views[0].id).toBe(view.id);
+    copy.name = "Rebuilt";
+    await validateExchange(exportFile(copy, "exchange", true).xml);
+  }
+});

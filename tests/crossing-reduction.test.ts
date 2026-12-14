@@ -4,6 +4,8 @@ import {
   automaticCrossingFixture,
   crossingFixture,
   sharedSideFixture,
+  sharedRunsFixture,
+  tightRunsFixture,
   crowdedRequirementFixture,
   mixedTurnsFixture,
 } from "../fixtures/crossings.js";
@@ -12,7 +14,11 @@ import {
   reduceCrossings,
 } from "../packages/core/src/crossing-reduction.js";
 import { initializeRouter, routeView } from "../packages/core/src/router.js";
-import { attachmentPoint } from "../packages/core/src/routing-geometry.js";
+import {
+  attachmentPoint,
+  connectionPath,
+  crosses,
+} from "../packages/core/src/routing-geometry.js";
 import {
   editedRoute,
   moveSegment,
@@ -199,6 +205,91 @@ it.each([7, 8] as const)(
       .map(([, bend]) => bend.x);
     expect(turns).toEqual([...turns].sort((a, b) => b - a));
     expect(new Set(legs.map(([a]) => a.y)).size).toBe(count);
+    expect(routeView(result)).toEqual(result);
+  },
+);
+
+it.each([1, 2])("separates shared runs in crowded view %i", (seed) => {
+  const view = sharedRunsFixture(seed).views[0];
+  const result = routeView(view);
+  expect(result.nodes).toEqual(view.nodes);
+  for (const [index, edge] of result.connections.entries()) {
+    const path = edge.routing!.resolved!;
+    expect(edge.routing!.status).toBe("ok");
+    expect(routeEditIssue(result, edge, path)).toBeUndefined();
+    expect(edge.bendpoints).toEqual(path.slice(1, -1));
+    for (const other of result.connections.slice(0, index)) {
+      const points = other.routing!.resolved!;
+      for (let i = 1; i < path.length; i++) {
+        const a = path[i - 1],
+          b = path[i];
+        const axis = a.x === b.x ? "x" : "y";
+        const along = axis === "x" ? "y" : "x";
+        for (let j = 1; j < points.length; j++) {
+          const c = points[j - 1],
+            d = points[j];
+          if (a[axis] !== c[axis] || a[axis] !== d[axis]) continue;
+          const start = Math.max(
+            Math.min(a[along], b[along]),
+            Math.min(c[along], d[along]),
+          );
+          const end = Math.min(
+            Math.max(a[along], b[along]),
+            Math.max(c[along], d[along]),
+          );
+          expect(end, edge.id + " overlaps " + other.id).toBeLessThanOrEqual(
+            start,
+          );
+        }
+      }
+    }
+  }
+  expect(routeView(result)).toEqual(result);
+});
+
+it("slides a straight automatic line away from a manual line", () => {
+  const view = crossingFixture().views[0];
+  const [manual, automatic] = view.connections;
+  automatic.source = manual.source;
+  automatic.target = manual.target;
+  automatic.routing = {
+    mode: "automatic",
+    style: "orthogonal",
+    status: "ok",
+    points: [],
+    resolved: structuredClone(manual.routing!.resolved),
+  };
+  const saved = structuredClone(manual);
+  reduceCrossings(view);
+  expect(manual).toEqual(saved);
+  const [a, b] = automatic.routing.resolved!;
+  expect(a.y).toBe(b.y);
+  expect(Math.abs(a.y - 240)).toBeGreaterThanOrEqual(8);
+});
+
+it.each([false, true])(
+  "separates fallback runs in an 18-unit gap (vertical %s)",
+  (vertical) => {
+    const result = routeView(tightRunsFixture(vertical).views[0]);
+    const axis = vertical ? "x" : "y";
+    const lanes = result.connections
+      .map((edge) => {
+        const path = connectionPath(result, edge);
+        expect(edge.routing!.status).toBe("conflict");
+        expect(edge.routing!.message).toContain("Best-effort");
+        expect(edge.routing!.signature).toBeUndefined();
+        expect(path).toEqual(edge.routing!.resolved);
+        expect(edge.bendpoints).toEqual(path.slice(1, -1));
+        expect(path[1][axis]).toEqual(path[2][axis]);
+        for (let i = 1; i < path.length; i++)
+          expect(
+            result.nodes.some((box) => crosses(path[i - 1], path[i], box)),
+          ).toBe(false);
+        return path[1][axis];
+      })
+      .sort((a, b) => a - b);
+    for (let i = 1; i < lanes.length; i++)
+      expect(lanes[i] - lanes[i - 1]).toBeGreaterThanOrEqual(4);
     expect(routeView(result)).toEqual(result);
   },
 );

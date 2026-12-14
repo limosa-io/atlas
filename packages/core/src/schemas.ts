@@ -1,3 +1,4 @@
+import { catalogSchema } from "./catalog.js";
 import { z } from "zod";
 export const LANGUAGE_VERSION = "3.2";
 export const EXCHANGE_NAMESPACE = "http://www.opengroup.org/xsd/archimate/3.0/";
@@ -105,6 +106,7 @@ export const elementSchema = z
     type: z.string().min(1),
     labels: text,
     documentation: text.default({}),
+    detailViewId: id.optional(),
     properties: props.default({}),
   })
   .passthrough();
@@ -157,6 +159,28 @@ export type Point = z.infer<typeof pointSchema>;
 export type Port = z.infer<typeof portSchema>;
 export type Attachment = z.infer<typeof attachmentSchema>;
 export type Routing = z.infer<typeof routingSchema>;
+export const shapes = [
+  "rectangle",
+  "ellipse",
+  "rounded",
+  "arrow",
+  "chevron",
+  "triangle",
+  "diamond",
+  "flag",
+  "callout",
+  "quarter circle",
+  "person",
+  "building",
+  "laptop",
+  "phone",
+  "mail",
+  "heart",
+  "factory",
+  "truck",
+  "euro",
+  "minus",
+] as const;
 export const occurrenceSchema = z
   .object({
     id,
@@ -178,7 +202,7 @@ export const occurrenceSchema = z
     locked: z.boolean().optional(),
     collapsed: z.boolean().optional(),
     viewRef: id.optional(),
-    shape: z.enum(["rectangle", "ellipse"]).optional(),
+    shape: z.enum(shapes).optional(),
     imageData: z
       .string()
       .max(14000000)
@@ -218,6 +242,7 @@ export const viewSchema = z
     gridSize: z.number().int().min(1).max(100).optional(),
     ghostOutsideViewpoint: z.boolean().optional(),
     filterPalette: z.boolean().optional(),
+    diagramTheme: z.enum(["standard", "presentation"]).optional(),
     presentation: z
       .object({
         enabled: z.boolean(),
@@ -230,6 +255,24 @@ export const viewSchema = z
     connections: z.array(connectionSchema),
   })
   .passthrough();
+export const referenceSchema = z.object({
+  id,
+  name: z.string().min(1).max(1000),
+  format: z.enum(["svg", "png", "bpmn"]),
+  // Keep the imported document intact when bpmn-js serializes a revision.
+  data: z.string().min(1).max(28000000),
+  bpmnRoutes: z.record(z.string(), routingSchema).optional(),
+  bpmnEdit: z.string().min(1).max(28000000).optional(),
+  elementIds: z.array(id),
+  viewIds: z.array(id),
+});
+export type ReferenceDocument = z.infer<typeof referenceSchema>;
+/** The original stays in data for recovery and editor JSON backups. */
+export function referenceData(reference: ReferenceDocument) {
+  return reference.format === "bpmn"
+    ? (reference.bpmnEdit ?? reference.data)
+    : reference.data;
+}
 export const modelSchema = z
   .object({
     id,
@@ -239,11 +282,36 @@ export const modelSchema = z
     relationships: z.array(relationshipSchema).max(200000),
     views: z.array(viewSchema).min(1).max(10000),
     properties: props.default({}),
+    catalog: catalogSchema.optional(),
     folders: z.array(z.unknown()).default([]),
+    references: z
+      .array(referenceSchema)
+      .max(498)
+      .refine(
+        (items) =>
+          new Set(items.map((item) => item.id)).size === items.length &&
+          items.reduce((size, r) => size + referenceData(r).length, 0) <=
+            28000000,
+        "Duplicate reference IDs or too much reference data",
+      )
+      .optional(),
+    migrationMetadata: z
+      .record(z.string(), z.record(z.string(), z.string()))
+      .optional(),
     source: z
       .object({
-        format: z.enum(["exchange", "archi"]),
+        format: z.enum([
+          "exchange",
+          "archi",
+          "bizzdesign",
+          "sparx",
+          "leanix",
+          "qea",
+        ]),
+        name: z.string().optional(),
+        modelId: z.string().optional(),
         xml: z.string(),
+        archive: z.string().optional(),
         baseline: z.string().optional(),
         assets: z.record(z.string(), z.string()).default({}),
         issues: z.array(z.string()).default([]),

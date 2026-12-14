@@ -1,0 +1,6 @@
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:d="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:c="http://www.omg.org/spec/DD/20100524/DC" targetNamespace="urn:orders">
+ <process id="Process"><task id="Review" name="Review order"/></process>
+ <d:BPMNDiagram id="Diagram"><d:BPMNPlane id="Plane" bpmnElement="Process">
+  <d:BPMNShape id="Shape" bpmnElement="Review"><c:Bounds x="50" y="50" width="160" height="80"/></d:BPMNShape>
+ </d:BPMNPlane></d:BPMNDiagram>
+</definitions>

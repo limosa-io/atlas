@@ -20,6 +20,14 @@ export function prepareRoutePreview() {
 export function previewRoutes(view: View) {
   return previews.request<View>({ view }, 10000, "Preview timed out", true);
 }
+export function routeDiagram(view: View) {
+  return client.request<View>(
+    { view },
+    10000,
+    "Diagram routing timed out",
+    true,
+  );
+}
 export function cancelRouting() {
   client.cancel("Routing cancelled.");
 }

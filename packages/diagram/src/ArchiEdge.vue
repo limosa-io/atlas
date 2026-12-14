@@ -14,6 +14,7 @@ import { bridgePath, crossingGapRadius, routeBounds } from "./crossings.js";
 import RelationshipLabel from "./RelationshipLabel.vue";
 import EndpointControls from "./EndpointControls.vue";
 import RouteControls from "./RouteControls.vue";
+import { nearestRoutePoint } from "../../core/src/route-editing.js";
 import { pathLabel } from "../../core/src/routing-geometry.js";
 import type { Point } from "../../core/src/model.js";
 const emit = defineEmits(["route-edit", "endpoint-move", "label-change"]);
@@ -25,22 +26,7 @@ function insertPoint(event: MouseEvent) {
   const p = screenToFlowCoordinate({ x: event.clientX, y: event.clientY });
   const points = routed.value as Point[] | undefined;
   if (!points?.length) return;
-  let best = { distance: Infinity, index: 0, point: p };
-  for (let i = 0; i < points.length - 1; i++) {
-    const a = points[i],
-      b = points[i + 1],
-      dx = b.x - a.x,
-      dy = b.y - a.y,
-      l = dx * dx + dy * dy;
-    if (!l) continue;
-    const t = Math.max(
-      0,
-      Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l),
-    );
-    const point = { x: a.x + t * dx, y: a.y + t * dy },
-      distance = Math.hypot(p.x - point.x, p.y - point.y);
-    if (distance < best.distance) best = { distance, index: i, point };
-  }
+  const best = nearestRoutePoint(points, p);
   if (best.distance < Infinity)
     emit("route-edit", {
       kind: "insert",

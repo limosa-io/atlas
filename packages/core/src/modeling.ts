@@ -12,6 +12,53 @@ const oppositeSide: Record<ConnectionSide, ConnectionSide> = {
   right: "left",
 };
 
+export function directionalRouting(side: ConnectionSide, reverse = false) {
+  return {
+    mode: "automatic" as const,
+    style: "orthogonal" as const,
+    points: [],
+    source: {
+      mode: "side" as const,
+      side: reverse ? oppositeSide[side] : side,
+    },
+    target: {
+      mode: "side" as const,
+      side: reverse ? side : oppositeSide[side],
+    },
+  };
+}
+type Bounds = Point & { width: number; height: number };
+export function connectedPosition(
+  source: Bounds,
+  size: Pick<Bounds, "width" | "height">,
+  side: ConnectionSide,
+  obstacles: Bounds[],
+) {
+  const node = { width: size.width, height: size.height, x: 0, y: 0 };
+  node.x = source.x + (source.width - node.width) / 2;
+  node.y = source.y + (source.height - node.height) / 2;
+  if (side === "left") node.x = source.x - node.width - 100;
+  if (side === "right") node.x = source.x + source.width + 100;
+  if (side === "top") node.y = source.y - node.height - 100;
+  if (side === "bottom") node.y = source.y + source.height + 100;
+  // Move outward past occupied space, preserving alignment and all existing nodes.
+  for (let i = 0; i <= obstacles.length; i++) {
+    const hit = obstacles.find(
+      (n) =>
+        node.x < n.x + n.width + 24 &&
+        node.x + node.width + 24 > n.x &&
+        node.y < n.y + n.height + 24 &&
+        node.y + node.height + 24 > n.y,
+    );
+    if (!hit) break;
+    if (side === "left") node.x = hit.x - node.width - 100;
+    if (side === "right") node.x = hit.x + hit.width + 100;
+    if (side === "top") node.y = hit.y - node.height - 100;
+    if (side === "bottom") node.y = hit.y + hit.height + 100;
+  }
+  return { x: node.x, y: node.y };
+}
+
 /** A single semantic edit, shared by browser and programmatic callers. */
 export function createConnected(
   model: Model,
@@ -68,31 +115,14 @@ export function createConnected(
   growForText(candidate, node);
   const side = request.placementSide;
   if (side) {
-    node.x = origin.x + (source.width - node.width) / 2;
-    node.y = origin.y + (source.height - node.height) / 2;
-    if (side === "left") node.x = origin.x - node.width - 100;
-    if (side === "right") node.x = origin.x + source.width + 100;
-    if (side === "top") node.y = origin.y - node.height - 100;
-    if (side === "bottom") node.y = origin.y + source.height + 100;
-    // Move outward past occupied space, preserving alignment and all existing nodes.
     const obstacles = view.nodes.map((n) => ({
       ...n,
       ...absolutePosition(view, n.id),
     }));
-    for (let i = 0; i <= obstacles.length; i++) {
-      const hit = obstacles.find(
-        (n) =>
-          node.x < n.x + n.width + 24 &&
-          node.x + node.width + 24 > n.x &&
-          node.y < n.y + n.height + 24 &&
-          node.y + node.height + 24 > n.y,
-      );
-      if (!hit) break;
-      if (side === "left") node.x = hit.x - node.width - 100;
-      if (side === "right") node.x = hit.x + hit.width + 100;
-      if (side === "top") node.y = hit.y - node.height - 100;
-      if (side === "bottom") node.y = hit.y + hit.height + 100;
-    }
+    Object.assign(
+      node,
+      connectedPosition({ ...source, ...origin }, node, side, obstacles),
+    );
   } else if (request.position) Object.assign(node, request.position);
   const relationship = {
     id: uid(),
@@ -117,19 +147,7 @@ export function createConnected(
         relationshipId: relationship.id,
         ...(side
           ? {
-              routing: {
-                mode: "automatic" as const,
-                style: "orthogonal" as const,
-                points: [],
-                source: {
-                  mode: "side" as const,
-                  side: request.reverse ? oppositeSide[side] : side,
-                },
-                target: {
-                  mode: "side" as const,
-                  side: request.reverse ? side : oppositeSide[side],
-                },
-              },
+              routing: directionalRouting(side, request.reverse),
             }
           : {}),
         bendpoints: [],

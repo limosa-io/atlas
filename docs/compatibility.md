@@ -4,7 +4,7 @@
 | ------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Model Exchange XML                    | Official XSD validation; semantic and supported layout round trips   | XSD does not validate Appendix B relationship legality                                                   |
 | Native Archi XML                      | Local import/edit/export/re-import tests                             | Actual Archi application re-import remains unverified                                                    |
-| Native Archi ZIP                      | Model XML and retained image assets; bounded extraction              | Images use canvas placeholders; edited image semantics need more coverage                                |
+| Native Archi ZIP                      | Model XML and retained image assets; bounded extraction              | PNG, JPEG and WebP paths are mapped when assets are available. Other images may show placeholders                                |
 | Repeated occurrences and nested nodes | Stable references, IDs, nesting relationships and translated absolute/relative geometry in fixtures                      | External tool verification remains; ambiguous nesting retains explicit lines (see grouping-and-nesting.md)                                      |
 | Multilingual labels/documentation     | Canonical records and exchange XML                                   | Native export selects one display name and joins documentation                                           |
 | Properties                            | Element/model/relationship key-value round trips                     | Typed or multilingual property values are simplified                                                     |
@@ -12,10 +12,55 @@
 | Folders/organizations                 | Source retained; exchange organizations retained                     | Edited native exports preserve existing folder IDs and hierarchy; cross-format folder mapping incomplete |
 | Unsupported extensions                | Original XML retained; unchanged same-format export preserves source | Edited exports may omit unsupported fields; acknowledgement required                                     |
 | SVG and PNG                           | Browser download of escaped vector geometry                          | Simplified rendering; does not yet reproduce every notation marker and style                             |
-| BlueDolphin                           | Exchange files only                                                  | No representative live import/export verification                                                        |
-| Bizzdesign                            | Exchange files only                                                  | No representative live import/export verification                                                        |
+| PowerPoint (.pptx) | Browser downloads, slide dimensions, title text and embedded PNG | One ArchiMate view per file. Individual shapes are part of the picture. Microsoft PowerPoint rendering remains unverified. |
 
-Do not label vendor compatibility as verified until an actual export has been imported into that vendor's tool and inspected. Proprietary vendor-native formats are outside scope.
+The presentation theme is a view setting retained in Atlas and Editor JSON.
+SVG and PNG use the saved theme. PowerPoint export lets you override it for
+one slide. Exchange XML and native Archi exports omit the theme. Explicit fill
+and font colors and conditional property colors take precedence over the theme.
+Standalone symbols and junctions keep their existing notation.
+
+## Vendor imports
+
+Select **Import** to see supported tools and file extensions. Choose a file or
+drop it in the dialog or on the diagram. Inspection and mapping run locally.
+For DMN, export an SVG or PNG and attach it as a reference image.
+Only **Open imported model** starts a project. When signed in, this saves a cloud
+project including the retained source, which can contain skipped sheets, other
+models and unrelated database records. Keep originals separately. The normal
+file and expanded ZIP limit is 20 MiB with at most 500 entries. Encoded originals
+can push projects beyond server or JSON import limits.
+
+| Source | Inspection | Editable content | Visual fidelity | Live vendor round trip |
+| --- | --- | --- | --- | --- |
+| Archi XML or ZIP | Model review | Elements, relationships, views, folders | Nested offsets, supported images, colors and weighted bends. Font and label placement can differ | Unverified |
+| BlueDolphin AMEFF XML or single-model ZIP | Model review and schema warnings | Standard concepts plus free shapes as decorations | Bounds, labels, basic colors and font size. Recognized shapes support approximate outlines, rotation and opacity. Unknown shapes fall back to rectangles. Text and alignment can differ | Unverified |
+| [Bizzdesign XML packages](bizzdesign.md) | Partial inventory and diagram preview | Select one ArchiMate3.0 model. Other metamodels remain inspection only | Relative nesting, scaled rectangles, colors and connector points. Profiles, decorations and exact anchors are incomplete | Unverified |
+| Sparx native package XML | Model review | ArchiMate stereotypes, package hierarchy and diagrams | Inverted Y, object bounds, path bends and repeated occurrences. Native offsets and styling can differ | Unverified |
+| Sparx SQLite .qea or .qeax (experimental) | Local query-only reader | Same converter as native XML. A real FRAME database tested schema reading and rejection. Editable ArchiMate coverage uses a fictional database | Same as native XML. No representative ArchiMate database or independent .qeax sample verified | Unverified |
+| SAP LeanIX .xlsx (experimental) | Editable mapping and mandatory review | Machine-header inventory rows, custom fields and relationship columns | Optional generated overview. No original diagram geometry | Unverified |
+
+Sparx imports retain GUIDs and use start and end object IDs in source order.
+Recognized stereotypes can come from the object or stereotype cross-reference.
+Review untyped connectors with known endpoints, choose a supported type and direction, then validate the revised import. Unmapped links with resolvable diagram endpoints remain annotations. Check
+direction, ambiguous links and any reported relationship errors before use.
+For Access .eap/.eapx or generic XMI, export native package XML or AMEFF instead.
+The SQLite reader uses fixed columns from seven repository tables and accepts
+up to 150,000 rows. Close the source project before copying its database.
+
+LeanIX sheets need `id`, `type` and `name` headers. Relationship columns such as
+`relProjectToApplication:displayName` use semicolon-separated targets. A matching
+`:id` takes precedence. Ambiguous names are skipped. Missing targets become fact
+sheets. Atlas uses the first row for repeated IDs and retains relationship fields
+on each link. Formulas and cached formula values are ignored. Association is a
+suggestion. Check all mappings, especially Business Context and Project. The
+overview uses the Atlas layout engine for up to 1,500 combined elements and links.
+The importer limits mappings to 500 and links to 20,000. A complete production
+workspace export remains unverified.
+
+See [sample evidence](import-samples.md). The converters preserve source
+direction even when validation flags a relationship. Schema checks and internal
+round trips cannot establish formal conformance or live vendor compatibility.
 
 Recover the original source through Export → Original source. For ZIP imports, retained assets are included in Archi ZIP export. Keep the original file as well when archival fidelity matters.
 
@@ -81,3 +126,27 @@ built-in guidance profiles can now flag specific concepts that earlier layer-onl
 profiles accepted; this is a non-destructive advisory change. Custom viewpoint
 names remain unrestricted. Starting patterns and generated views have internal
 command coverage, not new external-vendor re-import certification.
+
+## BPMN
+
+[Process modeling](bizzdesign.md#model-bpmn-processes-in-atlas) supports
+creating diagrams and importing BPMN 2.0 XML with diagram interchange.
+Atlas uses bpmn-js for notation rules and XML serialization. The shared Atlas
+router writes the resulting waypoints into BPMN DI. Standalone BPMN files
+preserve the path geometry. Keep the Atlas project to retain routing modes,
+pinned points and attachment choices. Browser tests cover creation, connection,
+routing, undo and file recovery. Process execution, full BPMN conformance,
+vendor-specific extension fidelity and external engine round trips are
+unverified. ArchiMate XML excludes BPMN documents and their links.
+
+Import a BPMN document (.bpmn, .bpmn2 or .xml) into a new project or attach
+it to the current project. Selecting a diagram in the preview opens that page
+in the editor. Exporting BPMN XML includes the whole selected document.
+SVG and PNG capture only the open BPMN diagram, including offscreen content.
+You can also select an ArchiMate view for an image or a single-view XML export
+without leaving the current ArchiMate view. Images reopen as read-only
+references. PNG output is capped at 8192 pixels per side and 50 megapixels.
+
+Single-view exports from multi-view models omit the original folder tree,
+which can reference content outside the selected view. Use a whole-model
+export to retain supported folder information.

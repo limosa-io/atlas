@@ -5,7 +5,7 @@ test("resize grips preview geometry, preserve connections and undo in one step",
 }, info) => {
   await page.goto("/");
   const node = page.locator(".vue-flow__node-archimate").first();
-  await node.click();
+  if (info.project.name === "mobile") await node.tap();
   const closeProperties = page.getByRole("button", {
     name: "Close properties",
   });
@@ -18,6 +18,14 @@ test("resize grips preview geometry, preserve connections and undo in one step",
     height: Number(await figure.getAttribute("height")),
   };
   const grip = node.locator(".box-resize-handle.bottom.right");
+  if (info.project.name === "desktop") {
+    await node.hover();
+    await expect(grip).toBeVisible();
+    await expect(node.locator(".archi-node")).not.toHaveClass(/selected/);
+    await page.mouse.move(0, 0);
+    await expect(grip).toHaveCount(0);
+    await node.hover();
+  }
   await expect(grip).toBeVisible();
   const rect = (await grip.boundingBox())!;
   expect(rect.width).toBeGreaterThanOrEqual(23);
@@ -26,7 +34,9 @@ test("resize grips preview geometry, preserve connections and undo in one step",
   expect(Math.abs(rect.y + rect.height / 2 - box.y - box.height)).toBeLessThan(
     2,
   );
-  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2);
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2, {
+    steps: 10,
+  });
   await page.mouse.down();
   await page.mouse.move(
     rect.x + rect.width / 2 + 40,

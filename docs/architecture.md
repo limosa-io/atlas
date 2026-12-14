@@ -23,7 +23,7 @@ flowchart TD
 - **Core:** schemas, command validation/execution, diagnostics, analysis, nesting, geometry and history. `model.ts` and `commands.ts` retain stable exports; their implementations are split into focused modules. Core has no UI, storage or transport dependencies. The clipboard computes the copy scope for both menu availability and command generation. A paste target translates root occurrences and absolute routing coordinates together. Nested coordinates and frame-relative pins stay local. The pinned relationship matrix remains data with its original provenance.
 - **Adapters:** `index.ts` owns conversion orchestration and compatibility checks. Exchange and Archi modules own their respective XML mappings. Archive handling enforces extraction limits; source handling owns the fingerprint used for unchanged-source exports. Do not duplicate format rules in workers or handlers.
 - **Processing:** typed requests and corresponding results for import, export, ZIP, analysis, layout and routing. Runtime adapters supply layout/router initialization and existing import-validation wording. Browser and Node workers retain their distinct deployment, timeout and scheduling policies.
-- **Diagram:** common saved-node/edge projection, anchors, notation, label placement and SVG generation. Web interaction flags and previews are added by `useDiagramRendering`; the MCP host retains its smaller editing surface. PNG conversion and downloads need browser APIs and stay in the web app.
+- **Diagram:** common saved-node/edge projection, anchors, notation, label placement and SVG generation. Web interaction flags and previews are added by `useDiagramRendering`; the MCP host retains its smaller editing surface. The diagram package also computes the slide layout for preview and export. The web app measures title text, rasterizes the picture and loads the PowerPoint writer on demand. The setDiagramTheme command changes only the view setting and skips browser routing.
 - **Web editor:** the Pinia store owns the model, active view, selection, edit queue and undo/redo. The canvas, keyboard, menus and inspector share the same node and edge IDs. The first selected edge drives connection inspection. Local storage, HTTP and cloud synchronization have separate modules. Feature composables own canvas edits, connections/picker positioning, nesting, clipboard, keyboard handling, file operations and workspace requests. Components own navigator filters, property editing, canvas rendering and dialogs.
 - **API:** handlers enforce session/CSRF or OAuth grant authorization and retain their wire contracts. The project service prepares mutations; the repository atomically saves a prepared snapshot with expected-revision checking, assets, version history and mutation metadata. All queries use better-sqlite3 directly. Versioned SQL migrations define the schema. Grant persistence is separate from MCP tool registration.
 
@@ -73,7 +73,9 @@ Escape or closing it keeps Association. Reversing direction updates the saved
 endpoints. Undoing a type choice restores Association. Undoing creation
 removes the connector.
 
-Resize controls live in the shared diagram node. Corner grips have zoom-aware
+Resize controls appear on hover without changing selection. Selected nodes
+keep their controls when the pointer leaves, and touch users can tap to select.
+Corner grips have zoom-aware
 hit areas (larger on touch devices); edge strips provide directional cursors and
 hover feedback while side-center connection handles remain accessible. During a
 drag, the figure and size readout use temporary dimensions. Releasing commits
@@ -236,3 +238,51 @@ it. A browser smoke test runs against the built Docker image before publication,
 covering Exchange export and XSD-validated import, with native pickers disabled
 for headless download testing. This is a build-preservation fix, not a change to
 modeling semantics or exchange mappings.
+
+## Reference diagrams and import review
+
+The processing worker distinguishes editable imports, package inventories,
+LeanIX mapping reviews and reference attachments. The browser retains the File
+during review. A selected Bizzdesign model ID or reviewed workbook mapping
+starts another worker conversion. Sparx XML and the query-only SQLite WASM
+reader share one table converter. The browser supplies the WASM URL and layout
+engine. Adapters return provenance, diagnostics and the canonical model.
+Only accepting a preview starts a project. Optional reference documents and migration metadata travel with the
+existing JSON model. Commands maintain element and view links through deletion
+and undo. XML source fingerprints exclude these separate fields. The browser
+loads BPMN rendering and SVG sanitization on demand. See the [migration format
+and limits](bizzdesign.md).
+
+## BPMN editing
+
+BPMN documents appear in the shared navigator. The browser lazily loads the
+bpmn-js modeler for BPMN notation, interaction rules and diagram interchange.
+The Atlas shell supplies the palette, inspector, shortcuts, view actions and
+file dialogs. Both editors use QuickConnectArrows, connectedPosition,
+RouteControls, EndpointControls and RoutingInspector. The BPMN adapter
+projects the visible plane into a temporary View for layout and routing.
+This projection creates no ArchiMate concepts. Imported DI edges keep their
+paths until edited or rerouted. The optional bpmnRoutes map stores Atlas
+routing settings by diagram edge ID, including any fixed attachment slots.
+
+The BPMN editor and reference viewer apply a display palette to uncoloured
+shapes. The palette is absent from exported XML. Automatic and guided BPMN
+routes use temporary ports at gateway tips in both previews and committed
+solves. Explicit sides take priority. Remaining branches use the closest
+available directions, with ordinary boundary slots for overflow or blocked
+tips. The solver drops temporary ports before saving routing intent so a
+later move can choose another direction.
+
+The modeler captures XML on each completed command stack change. The routing
+worker solves the captured view. The editor writes resulting waypoints into
+that XML snapshot and queues one canonical putReference command. Only the
+latest result may update the live canvas. Document-only edits skip routing
+the project's ArchiMate views. Undo, redo, project
+recovery and remote replacements reload XML from the project when it changes.
+The local snapshot stores the active BPMN document ID separately from the last
+ArchiMate view ID.
+
+The optional bpmnEdit field holds the latest serialization. The data field
+keeps the original source. Both use base64 and remain separate from ArchiMate
+elements, occurrences and relationships. Editor JSON retains both revisions.
+Standalone BPMN and migration exports use the current revision.

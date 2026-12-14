@@ -7,6 +7,7 @@ import {
   type Point,
   type View,
 } from "../../../packages/core/src/model.js";
+import { quickAddChoices } from "../../../packages/core/src/quick-add.js";
 import { isConnectableType } from "../../../packages/core/src/relationships.js";
 import { routeEditIssue } from "../../../packages/core/src/route-editing.js";
 import {
@@ -98,6 +99,7 @@ export function useDiagramRendering(
           ...base.data,
           connectingElements: connectMode.value,
           singleSelected: store.selected.length === 1,
+          quickChoices: e ? () => quickAddChoices(store.model, e) : undefined,
           canQuickConnect:
             !!e &&
             isConnectableType(e.type) &&

@@ -47,8 +47,10 @@ export function projectDiagram(
         style: { width: `${n.width}px`, height: `${n.height}px` },
         data: {
           ...n,
+          diagramTheme: view.diagramTheme,
           style: presentationStyle(model, view, n),
           container: children.has(n.id),
+          viewRef: n.viewRef ?? element?.detailViewId,
           concept: element?.type,
           label: element ? label(element) : n.label,
         },

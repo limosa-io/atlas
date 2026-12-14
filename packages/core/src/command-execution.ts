@@ -1,8 +1,11 @@
+import { catalogSchema, validateCatalog, validateFields } from "./catalog.js";
 import { automaticReconnectionRouting } from "./routing-geometry.js";
 import { fitChangedText } from "./text-sizing.js";
 import { diagnostics } from "./diagnostics.js";
 import { z } from "zod";
 import {
+  referenceData,
+  referenceSchema,
   connectionSchema,
   elementSchema,
   layers,
@@ -19,6 +22,9 @@ import {
 } from "./relationships.js";
 const id = z.string().min(1);
 export const commandSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("setCatalog"), catalog: catalogSchema }),
+  z.object({ type: z.literal("putReference"), reference: referenceSchema }),
+  z.object({ type: z.literal("removeReference"), id }),
   z.object({ type: z.literal("renameModel"), name: z.string().min(1) }),
   z.object({ type: z.literal("putElement"), element: elementSchema }),
   z.object({
@@ -26,6 +32,11 @@ export const commandSchema = z.discriminatedUnion("type", [
     relationship: relationshipSchema,
   }),
   z.object({ type: z.literal("putView"), view: viewSchema }),
+  z.object({
+    type: z.literal("setDiagramTheme"),
+    viewId: id,
+    theme: viewSchema.shape.diagramTheme.unwrap(),
+  }),
   z.object({
     type: z.literal("putOccurrence"),
     viewId: id,
@@ -104,6 +115,28 @@ export function applyCommands(input: Model, commands: unknown): Model {
     if ("viewId" in c && !view)
       throw new CommandError("missing-view", "View does not exist.");
     switch (c.type) {
+      case "setCatalog":
+        validateCatalog(c.catalog);
+        model.catalog = c.catalog;
+        break;
+      case "putReference": {
+        const ref = c.reference;
+        if (
+          ref.elementIds.some(
+            (id) => !model.elements.some((e) => e.id === id),
+          ) ||
+          ref.viewIds.some((id) => !model.views.some((v) => v.id === id))
+        )
+          throw new CommandError(
+            "missing-target",
+            "A linked element or view no longer exists.",
+          );
+        put((model.references ??= []), ref);
+        break;
+      }
+      case "removeReference":
+        model.references = model.references?.filter((r) => r.id !== c.id);
+        break;
       case "renameModel":
         model.name = c.name;
         break;
@@ -119,12 +152,28 @@ export function applyCommands(input: Model, commands: unknown): Model {
             "unsupported-concept",
             "Choose a supported ArchiMate concept type. Unknown imported concepts may be preserved but not created.",
           );
+        if (model.catalog?.fields.length)
+          validateFields(
+            model,
+            c.element,
+            model.elements.find((e) => e.id === c.element.id),
+          );
         put(model.elements, c.element);
         break;
       case "putRelationship": {
+        if (model.catalog?.fields.length)
+          validateFields(
+            model,
+            c.relationship,
+            model.relationships.find((e) => e.id === c.relationship.id),
+          );
         put(model.relationships, c.relationship);
         break;
       }
+      case "setDiagramTheme":
+        if (c.theme === "standard") delete view!.diagramTheme;
+        else view!.diagramTheme = c.theme;
+        break;
       case "putView":
         put(model.views, c.view);
         break;
@@ -163,6 +212,8 @@ export function applyCommands(input: Model, commands: unknown): Model {
         break;
       }
       case "deleteElement": {
+        for (const ref of model.references ?? [])
+          ref.elementIds = ref.elementIds.filter((id) => id !== c.id);
         const impact = deletionImpact(model, c.id);
         model.elements = model.elements.filter((e) => e.id !== c.id);
         model.relationships = model.relationships.filter(
@@ -219,11 +270,43 @@ export function applyCommands(input: Model, commands: unknown): Model {
         break;
       }
       case "deleteView":
+        for (const e of model.elements)
+          if (e.detailViewId === c.id) delete e.detailViewId;
+        for (const v of model.views)
+          for (const n of v.nodes)
+            if (n.viewRef === c.id) {
+              delete n.viewRef;
+              if (n.kind === "viewReference") n.kind = "text";
+            }
+        for (const ref of model.references ?? [])
+          ref.viewIds = ref.viewIds.filter((id) => id !== c.id);
         if (model.views.length === 1)
           throw new CommandError("last-view", "Keep at least one view.");
         model.views = model.views.filter((v) => v.id !== c.id);
         break;
     }
+  }
+  if (
+    model.references &&
+    (model.references.length > 498 ||
+      model.references.reduce((n, r) => n + referenceData(r).length, 0) >
+        28000000)
+  )
+    throw new CommandError(
+      "references-limit",
+      "Reference documents exceed the project limit.",
+    );
+  if (model.catalog) {
+    const ids = new Set(
+      [...model.elements, ...model.relationships, ...model.views].map(
+        (e) => e.id,
+      ),
+    );
+    for (const f of model.catalog.folders)
+      f.items = f.items.filter((id) => ids.has(id));
+    model.catalog.templates = model.catalog.templates.filter((id) =>
+      model.views.some((v) => v.id === id),
+    );
   }
   fitChangedText(input, model);
   if (

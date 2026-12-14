@@ -1,3 +1,4 @@
+import { projectAction } from "./project-menu";
 import {
   fixture,
   parallelLaneFixture,
@@ -102,12 +103,7 @@ test("Reroute view replaces a saved dogleg with one elbow and supports undo", as
     "d",
     "M100,140 L300,140 L300,340 L500,340",
   );
-  const mobile = info.project.name === "mobile";
-  if (mobile)
-    await page.getByRole("button", { name: "Properties", exact: true }).click();
-  await page.getByRole("button", { name: "Reroute view", exact: true }).click();
-  if (mobile)
-    await page.getByRole("button", { name: "Close properties" }).click();
+  await projectAction(page, "Reroute view");
   await expect(path).toHaveAttribute("d", "M100,140 L550,140 L550,300");
   await expect
     .poll(

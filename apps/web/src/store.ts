@@ -19,6 +19,19 @@ export const useEditor = defineStore("editor", () => {
   const history = new History(sampleModel());
   const model = ref<Model>(history.model);
   const viewId = ref(model.value.views[0].id);
+  const bpmnId = ref<string>();
+  const bpmn = computed(() =>
+    model.value.references?.find(
+      (r) => r.format === "bpmn" && r.id === bpmnId.value,
+    ),
+  );
+  const bpmnPage = ref("");
+  function openBpmn(id?: string, page = "") {
+    bpmnPage.value = page;
+    bpmnId.value = id;
+    setSelection();
+    void persist();
+  }
   const selected = ref<string[]>([]);
   const status = ref("Loading local recovery…");
   const error = ref("");
@@ -88,6 +101,7 @@ export const useEditor = defineStore("editor", () => {
       dirty: dirty.value,
       conflict: conflict.value,
       viewId: viewId.value,
+      bpmnId: bpmnId.value,
     });
     persistence = persistence.then(async () => {
       try {
@@ -130,7 +144,7 @@ export const useEditor = defineStore("editor", () => {
         const nodes = selected.value;
         const edges = selectedEdges.value;
         const previous = view.value.id;
-        replace(next, location);
+        replace(next, location, bpmnId.value);
         if (previous === view.value.id) {
           setSelection(
             nodes.filter((id) =>
@@ -173,15 +187,35 @@ export const useEditor = defineStore("editor", () => {
     editQueue = run.catch(() => {});
     return run;
   }
-  function apply(commands: Command[] | ((model: Model) => Command[])) {
+  function apply(
+    commands: Command[] | ((model: Model) => Command[] | Promise<Command[]>),
+  ) {
     const snapshot =
       typeof commands === "function" ? commands : plain(commands);
     return enqueue(async () => {
       try {
         const revision = generation;
         const batch =
-          typeof snapshot === "function" ? snapshot(history.model) : snapshot;
+          typeof snapshot === "function"
+            ? await snapshot(history.model)
+            : snapshot;
+        if (revision !== generation) return;
         const draft = applyCommands(history.model, batch);
+        // Document and theme edits cannot affect ArchiMate geometry.
+        if (
+          batch.every(
+            (c) =>
+              c.type === "setDiagramTheme" ||
+              c.type === "setCatalog" ||
+              c.type === "putReference" ||
+              c.type === "removeReference",
+          )
+        ) {
+          model.value = history.commit(modelSchema.parse(draft));
+          status.value = "Changes applied";
+          changed();
+          return;
+        }
         status.value = "Routing connections…";
         routingBusy.value = true;
         const routed = await routeInWorker(draft);
@@ -215,7 +249,11 @@ export const useEditor = defineStore("editor", () => {
       changed();
     });
   }
-  function replace(m: Model, location: ProjectLocation | null = null) {
+  function replace(
+    m: Model,
+    location: ProjectLocation | null = null,
+    processId?: string,
+  ) {
     editEpoch++;
     cancelRouting();
     void persist();
@@ -223,6 +261,8 @@ export const useEditor = defineStore("editor", () => {
     workspaceEpoch++;
     sync.cancelScheduled();
     clearTimeout(saveTimer);
+    bpmnPage.value = "";
+    bpmnId.value = processId;
     history.reset(plain(modelSchema.parse(m)), location?.revision);
     model.value = history.model;
     cloud.value = location;
@@ -271,6 +311,7 @@ export const useEditor = defineStore("editor", () => {
         cloud.value = saved.cloud;
         dirty.value = !!saved.dirty;
         conflict.value = !!saved.conflict;
+        bpmnId.value = saved.bpmnId;
         viewId.value = saved.viewId ?? model.value.views[0].id;
         historyTick.value++;
       } else {
@@ -299,7 +340,7 @@ export const useEditor = defineStore("editor", () => {
     await beforeSwitch();
     const p = await local.get(id);
     if (!p) throw Error("Local project is missing.");
-    replace(p.model, p.cloud);
+    replace(p.model, p.cloud, p.bpmnId);
     dirty.value = !!p.dirty;
     conflict.value = !!p.conflict;
     await persist();
@@ -315,6 +356,10 @@ export const useEditor = defineStore("editor", () => {
     openLocal,
     model,
     viewId,
+    bpmnId,
+    bpmnPage,
+    bpmn,
+    openBpmn,
     view,
     selected,
     selectedEdges,

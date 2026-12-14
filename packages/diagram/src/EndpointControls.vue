@@ -8,15 +8,27 @@ export type EndpointMove = Pick<Port, "side" | "offset"> & {
 <script setup lang="ts">
 import { boundaryHit, dropDistance } from "./boundary-hit.js";
 import { computed, onBeforeUnmount, ref } from "vue";
-import { EdgeLabelRenderer, useVueFlow } from "@vue-flow/core";
+import ControlLayer from "./ControlLayer.vue";
+import { useVueFlow } from "@vue-flow/core";
 import type { Point } from "../../core/src/model.js";
 const props = defineProps<{
+  camera?: {
+    x: number;
+    y: number;
+    zoom: number;
+    toWorld: (point: Point) => Point;
+  };
+  targets?: () => { id: string; rect: DOMRect }[];
   points: Point[];
   previewMove?: (move?: EndpointMove) => boolean;
 }>();
 const emit = defineEmits<{ move: [value: EndpointMove] }>();
 const compatible = ref<boolean>();
-const { screenToFlowCoordinate, viewport } = useVueFlow();
+const flow = props.camera ? undefined : useVueFlow();
+const viewport = computed(() => props.camera ?? flow!.viewport.value);
+const screenToFlowCoordinate = (p: Point) =>
+  props.camera ? props.camera.toWorld(p) : flow!.screenToFlowCoordinate(p);
+
 const active = ref<"source" | "target">();
 const candidate = ref<{
   nodeId: string;
@@ -43,6 +55,24 @@ function locate(event: PointerEvent) {
   cursor.value = screenToFlowCoordinate({ x: event.clientX, y: event.clientY });
   candidate.value = undefined;
   let nearest = 25;
+  if (props.targets) {
+    for (const { id, rect } of props.targets()) {
+      const hit = boundaryHit(id, rect, event, viewport.value.zoom, prior);
+      const distance = Math.hypot(
+        event.clientX - hit.screen.x,
+        event.clientY - hit.screen.y,
+      );
+      if (distance > nearest) continue;
+      nearest = distance;
+      candidate.value = {
+        nodeId: id,
+        side: hit.side,
+        offset: hit.offset,
+        point: screenToFlowCoordinate(hit.screen),
+      };
+    }
+    return;
+  }
   for (const node of document.querySelectorAll<HTMLElement>(
     ".vue-flow__node-archimate",
   )) {
@@ -141,11 +171,11 @@ function start(end: "source" | "target", event?: PointerEvent) {
 </script>
 <template>
   <path
-    v-if="active && preview && !compatible"
+    v-if="!camera && active && preview && !compatible"
     :d="`M${endpoints[active === 'source' ? 1 : 0].x},${endpoints[active === 'source' ? 1 : 0].y} L${preview.x},${preview.y}`"
     class="endpoint-preview"
   />
-  <EdgeLabelRenderer>
+  <ControlLayer :camera="camera">
     <button
       v-for="(point, index) in endpoints"
       :key="index"
@@ -188,7 +218,7 @@ function start(end: "source" | "target", event?: PointerEvent) {
             : "Choose a component edge · Esc to cancel"
       }}</span
     >
-  </EdgeLabelRenderer>
+  </ControlLayer>
 </template>
 <style>
 .endpoint-control {

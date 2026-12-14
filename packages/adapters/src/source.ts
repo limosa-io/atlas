@@ -1,6 +1,6 @@
 import type { Model } from "../../core/src/model.js";
 export function fingerprint(model: Model) {
-  const { source, ...content } = model;
+  const { source, references, migrationMetadata, ...content } = model;
   const s = JSON.stringify(content, (_key, value) =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(

@@ -1,5 +1,7 @@
+import { archiFolders } from "./folders.js";
 import {
   label,
+  layerOf,
   uid,
   type Element,
   type Model,
@@ -9,6 +11,26 @@ import {
 import { absolutePosition } from "../../core/src/nesting.js";
 import { importContext } from "./import-context.js";
 import { array, labels, num, txt } from "./xml.js";
+function nativeStyle(o: any) {
+  const font = o["@font"]?.split("|");
+  return {
+    fillColor: o["@fillColor"],
+    fontColor: o["@fontColor"],
+    lineColor: o["@lineColor"],
+    lineWidth: o["@lineWidth"] ? num(o["@lineWidth"], 1) : undefined,
+    fontSize: font?.[2] ? num(font[2], 14) : undefined,
+    bold: font?.[3] ? Boolean(Number(font[3]) & 1) : undefined,
+  };
+}
+function writeStyle(style: Record<string, unknown>) {
+  return Object.fromEntries(
+    ["fillColor", "lineColor", "fontColor", "lineWidth"]
+      .filter(
+        (k) => typeof style[k] === "string" || typeof style[k] === "number",
+      )
+      .map((k) => ["@" + k, style[k]]),
+  );
+}
 export function importArchi(
   root: any,
   m: Model,
@@ -33,6 +55,14 @@ export function importArchi(
             for (const n of array(children)) {
               const id = n["@id"];
               const b = n.bounds ?? {};
+              const path = n["@imagePath"];
+              const data =
+                path && (assets[path] ?? assets[path.replace(/^\//, "")]);
+              const mime = /\.jpe?g$/i.test(path)
+                ? "jpeg"
+                : /\.webp$/i.test(path)
+                  ? "webp"
+                  : "png";
               v.nodes.push({
                 id,
                 elementId: n["@archimateElement"],
@@ -43,7 +73,7 @@ export function importArchi(
                     : "note",
                 label:
                   n["@name"] ??
-                  (n["@imagePath"]
+                  (path && !data
                     ? "Image placeholder: " + n["@imagePath"]
                     : txt(n.content)),
                 parentId,
@@ -51,13 +81,10 @@ export function importArchi(
                 y: num(b["@y"]),
                 width: num(b["@width"], 160),
                 height: num(b["@height"], 70),
-                style: {
-                  fillColor: n["@fillColor"],
-                  fontColor: n["@fontColor"],
-                },
+                style: nativeStyle(n),
                 imageData:
-                  n["@imagePath"] && assets[n["@imagePath"]]
-                    ? `data:image/${/\.jpe?g$/i.test(n["@imagePath"]) ? "jpeg" : "png"};base64,${assets[n["@imagePath"]]}`
+                  data && data.length <= 14000000
+                    ? `data:image/${mime};base64,${data}`
                     : undefined,
                 raw: n,
               });
@@ -75,14 +102,15 @@ export function importArchi(
                     x: num(p["@startX"]),
                     y: num(p["@startY"]),
                   })),
-                  style: {},
+                  style: nativeStyle(c),
                   raw: c,
                 });
               walk(n.child, id);
             }
           };
           walk(e.child);
-          for (const n of v.nodes) if (n.imageData) n.kind = "image";
+          for (const n of v.nodes)
+            if (n.imageData && !n.elementId) n.kind = "image";
           // Archi stores a pair of offsets from source/target centres, weighted by bend index.
           for (const c of v.connections) {
             const a = v.nodes.find((n) => n.id === c.source),
@@ -94,13 +122,13 @@ export function importArchi(
             c.bendpoints = raw.map((p: any, i: number) => {
               const w = (i + 1) / (raw.length + 1);
               return {
-                x: Math.trunc(
+                x: Math.round(
                   (ap.x + Math.floor((a?.width ?? 0) / 2) + num(p["@startX"])) *
                     (1 - w) +
                     (bp.x + Math.floor((b?.width ?? 0) / 2) + num(p["@endX"])) *
                       w,
                 ),
-                y: Math.trunc(
+                y: Math.round(
                   (ap.y +
                     Math.floor((a?.height ?? 0) / 2) +
                     num(p["@startY"])) *
@@ -166,11 +194,13 @@ export function exportArchi(m: Model) {
   const node = (n: Occurrence, v: View): any => ({
     ...nativeRaw(n.raw),
     "@xsi:type":
-      n.kind === "element"
-        ? "archimate:DiagramObject"
-        : n.kind === "group"
-          ? "archimate:Group"
-          : "archimate:Note",
+      n.kind === "image"
+        ? "archimate:DiagramModelImage"
+        : n.kind === "element"
+          ? "archimate:DiagramObject"
+          : n.kind === "group"
+            ? "archimate:Group"
+            : "archimate:Note",
     "@id": n.id,
     "@archimateElement": n.elementId,
     "@name": n.label,
@@ -180,8 +210,7 @@ export function exportArchi(m: Model) {
         .filter((c) => c.target === n.id)
         .map((c) => c.id)
         .join(" ") || undefined,
-    "@fillColor":
-      typeof n.style.fillColor === "string" ? n.style.fillColor : undefined,
+    ...writeStyle(n.style),
     bounds: { "@x": n.x, "@y": n.y, "@width": n.width, "@height": n.height },
     child: v.nodes.filter((c) => c.parentId === n.id).map((c) => node(c, v)),
     sourceConnection: v.connections
@@ -192,6 +221,7 @@ export function exportArchi(m: Model) {
           c.kind === "annotation"
             ? "archimate:DiagramModelConnection"
             : "archimate:Connection",
+        ...writeStyle(c.style),
         "@name": c.label,
         "@id": c.id,
         "@archimateRelationship": c.relationshipId,
@@ -213,6 +243,10 @@ export function exportArchi(m: Model) {
         }),
       })),
   });
+  const folderType = (e: Element) =>
+    layerOf(e.type) === "Implementation"
+      ? "implementation_migration"
+      : layerOf(e.type).toLowerCase();
   root = {
     "@xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
     "@xmlns:archimate": "http://www.archimatetool.com/archimate",
@@ -221,12 +255,15 @@ export function exportArchi(m: Model) {
     "@version": "5.0.0",
     property: prop(m),
     folder: [
-      {
-        "@name": "Elements",
-        "@id": `${m.id}-elements`,
-        "@type": "business",
-        element: m.elements.map(base),
-      },
+      ...[...new Set(m.elements.map(folderType))].map((type) => ({
+        "@name":
+          type === "implementation_migration"
+            ? "Implementation & Migration"
+            : type[0].toUpperCase() + type.slice(1),
+        "@id": `${m.id}-${type}`,
+        "@type": type,
+        element: m.elements.filter((e) => folderType(e) === type).map(base),
+      })),
       {
         "@name": "Relations",
         "@id": `${m.id}-relationships`,
@@ -262,7 +299,8 @@ export function exportArchi(m: Model) {
       },
     ],
   };
-  if (m.source?.format === "archi" && m.folders.length) {
+  const folders = archiFolders(m);
+  if (folders.length) {
     const replacements = new Map<string, any>(
       root.folder.flatMap((f: any) => f.element).map((e: any) => [e["@id"], e]),
     );
@@ -278,7 +316,7 @@ export function exportArchi(m: Model) {
         }),
         folder: preserve(array(f.folder)),
       }));
-    const preserved = preserve(m.folders);
+    const preserved = preserve(folders);
     for (const folder of root.folder) {
       const additions = folder.element.filter(
         (e: any) => !assigned.has(e["@id"]),

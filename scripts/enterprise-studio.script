@@ -1,0 +1,11 @@
+// Select text file output. Set a NEW path in an existing folder before running.
+// Enterprise Studio overwrites existing output without asking.
+parameter "file" "C:\\AtlasExport\\objects.tsv";
+parameter "encoding" "UTF-8";
+header "kind", "id", "type", "name";
+forall item in modelobjects {
+    output "object", item.id(), item.type().name(), item.name();
+}
+forall diagram in modelviews {
+    output "view", diagram.id(), diagram.type().name(), diagram.name();
+}

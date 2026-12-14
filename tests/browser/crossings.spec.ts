@@ -1,10 +1,14 @@
+import { initializeRouter, routeView } from "../../packages/core/src/router.js";
 import { instantiateExample } from "../../packages/examples/src/index.js";
-import { loadModel } from "./recovery";
+import { projectAction } from "./project-menu";
+import { loadModel, savedModel } from "./recovery";
 import { test, expect } from "@playwright/test";
 import {
   automaticCrossingFixture,
   crossingFixture,
   sharedSideFixture,
+  sharedRunsFixture,
+  tightRunsFixture,
   crowdedRequirementFixture,
   mixedTurnsFixture,
   denseFixture,
@@ -201,4 +205,55 @@ test("the seven connections beside a requirement have no overlapping bridges", a
   if (info.project.name === "mobile")
     await page.getByRole("button", { name: "Close properties" }).click();
   await page.screenshot({ path: info.outputPath("crowded.png") });
+});
+
+test("rerouting separates five shared vertical runs and saves the lanes", async ({
+  page,
+}, info) => {
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, sharedRunsFixture());
+  await expect(page.locator(".archi-node")).toHaveCount(12);
+  await projectAction(page, "Reroute view");
+  const lanes = async () => {
+    const view = (await savedModel(page))!.views[0];
+    const xs = ["e7", "e8", "e13", "e6b", "e10b"].map((id) => {
+      const points =
+        view.connections.find((c) => c.id === id)!.routing?.resolved ?? [];
+      return points.find(
+        (p, i) =>
+          i > 0 &&
+          p.x === points[i - 1].x &&
+          (p.y - 190) * (points[i - 1].y - 190) < 0,
+      )?.x;
+    });
+    return new Set(xs.filter((x) => x !== undefined)).size;
+  };
+  await expect.poll(lanes).toBe(5);
+  await page.reload();
+  await expect(page.locator(".vue-flow__edge-path")).toHaveCount(30);
+  expect(await lanes()).toBe(5);
+  await page.screenshot({ path: info.outputPath("separate-runs.png") });
+});
+
+test("displays separate fallback lanes in a narrow horizontal gap", async ({
+  page,
+}, info) => {
+  await initializeRouter();
+  const model = tightRunsFixture();
+  model.views[0] = routeView(model.views[0]);
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await loadModel(page, model);
+  const paths = page.locator(".vue-flow__edge-path");
+  await expect(paths).toHaveCount(5);
+  const lanes = await paths.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const path = node as SVGPathElement;
+      // The midpoint of each path falls on the long horizontal segment.
+      return path.getPointAtLength(path.getTotalLength() / 2).y;
+    }),
+  );
+  expect(new Set(lanes).size).toBe(5);
+  await page.screenshot({ path: info.outputPath("tight-lanes.png") });
 });

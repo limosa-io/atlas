@@ -19,7 +19,11 @@ import { absolutePosition } from "../../../packages/core/src/nesting.js";
 const preservePoints = defineModel<boolean>("preservePoints", {
   required: true,
 });
-const props = defineProps<{ view: View; connection: DiagramConnection }>();
+const props = defineProps<{
+  bpmn?: boolean;
+  view: View;
+  connection: DiagramConnection;
+}>();
 const emit = defineEmits<{
   change: [routing: Routing];
   reroute: [];
@@ -244,7 +248,7 @@ function reorder(index: number, delta: number) {
         Reset to automatic
       </button>
     </div>
-    <details>
+    <details v-if="!bpmn">
       <summary>
         Label position · {{ intent.label ? "Manual" : "Automatic" }}
       </summary>
@@ -306,7 +310,7 @@ function reorder(index: number, delta: number) {
         <option value="avoid">Avoid unrelated containers</option>
       </select></label
     >
-    <button @click="emit('remove')">Remove from view</button
+    <button v-if="!bpmn" @click="emit('remove')">Remove from view</button
     ><button
       v-if="connection.relationshipId"
       class="danger"

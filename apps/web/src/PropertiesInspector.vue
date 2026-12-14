@@ -10,8 +10,10 @@ import {
   X,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import { figureStyle } from "../../../packages/diagram/src/notation.js";
 import { reconnectRelationship } from "../../../packages/core/src/commands.js";
 import {
+  emptyModel,
   humanize,
   label,
   layerColors,
@@ -58,6 +60,24 @@ const emit = defineEmits<{
 }>();
 const { selectedNode, selectedElement, connection, relationship } =
   storeToRefs(store);
+async function detail(id?: string) {
+  const e = selectedElement.value;
+  if (!e) return;
+  const view = emptyModel(label(e)).views[0];
+  view.labels.en = label(e) + " detail";
+  await props.apply([
+    ...(id === undefined ? [{ type: "putView" as const, view }] : []),
+    {
+      type: "putElement",
+      element: {
+        ...plain(e),
+        detailViewId: id === undefined ? view.id : id || undefined,
+      },
+    },
+  ]);
+  if (id === undefined && store.model.views.some((v) => v.id === view.id))
+    store.viewId = view.id;
+}
 function locateElement(view: typeof store.view) {
   const occurrence = view.nodes.find(
     (n) => n.elementId === selectedElement.value?.id,
@@ -238,8 +258,22 @@ const parentChoices = computed(() =>
           placeholder="Describe this element…"
         />
       </label>
+      <details v-if="selectedElement">
+        <summary>Detail view</summary>
+        <select
+          aria-label="Detail view"
+          :value="selectedElement.detailViewId ?? ''"
+          @change="detail(($event.target as HTMLSelectElement).value)"
+        >
+          <option value="">None</option>
+          <option v-for="v in store.model.views" :value="v.id">
+            {{ label(v) }}
+          </option>
+        </select>
+        <button @click="detail()">Create detail view</button>
+      </details>
       <button
-        v-if="selectedNode.viewRef"
+        v-if="selectedNode.viewRef || selectedElement?.detailViewId"
         @click="openViewReference(selectedNode.id)"
       >
         Open linked view
@@ -261,9 +295,12 @@ const parentChoices = computed(() =>
         >Fill color<input
           type="color"
           :value="
-            typeof selectedNode.style.fillColor === 'string'
-              ? selectedNode.style.fillColor
-              : layerColors[layerOf(selectedElement?.type ?? '')]
+            figureStyle({
+              ...selectedNode,
+              concept: selectedElement?.type,
+              diagramTheme: store.view.diagramTheme,
+              container: store.view.nodes.some(n => n.parentId === selectedNode!.id),
+            }).fill
           "
           @change="
             apply([
@@ -383,6 +420,7 @@ const parentChoices = computed(() =>
           Create connected element…
         </button>
         <h3>Model properties</h3>
+        <button @click="emit('dialog', 'inventory')">Edit inventory</button>
         <div
           class="property-row"
           v-for="(value, key) in selectedElement.properties"
@@ -452,6 +490,9 @@ const parentChoices = computed(() =>
     /></template>
     <template v-else-if="connection && relationship"
       ><h3>{{ humanize(relationship.type) }}</h3>
+      <button @click="emit('dialog', 'relations')">
+        Edit relationship properties
+      </button>
       <button @click="inspector = false">
         Move connection points on canvas
       </button>
@@ -623,19 +664,20 @@ const parentChoices = computed(() =>
       </div>
       <div class="model-summary">
         <h3>View settings</h3>
-        <label class="check-label">
-          <input type="checkbox" v-model="preservePoints" />
-          Keep manual bends and guided points
-        </label>
-        <button
-          title="Set both attachments on every connection to Automatic"
-          @click="reroute(preservePoints)"
-        >
-          Reroute view
-        </button>
-        <label
+        <label class="check-label"
           ><input type="checkbox" v-model="snapToGrid" />Snap to grid</label
         >
+        <label class="check-label">
+          <input
+            type="checkbox"
+            :checked="store.view.diagramTheme === 'presentation'"
+            @change="apply([{
+              type: 'setDiagramTheme',
+              viewId: store.view.id,
+              theme: ($event.target as HTMLInputElement).checked ? 'presentation' : 'standard'
+            }])"
+          />Use presentation theme
+        </label>
         <label
           >View name<input
             :value="label(store.view)"

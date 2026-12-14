@@ -19,6 +19,13 @@ annotations, images and conditional presentation. **Arrange** retains alignment,
 distribution, size matching, stacking and format copying. Multiple selections show
 the alignment reference explicitly.
 
+**Use presentation theme** is available when adding an ArchiMate view and in
+**Edit view** or **View settings**. The setting affects that view alone.
+**Export PowerPoint slide** opens a 16∶9 preview with an optional editable
+title and a choice of theme. The picture fits the full visible drawing,
+including offscreen objects and the conditional legend. Collapsed children
+stay hidden. The web editor creates the file locally.
+
 Ordinary copy/paste reuses model concepts. **Copy as new concepts** clones the selected
 subtree and its internal relationships, remapping semantic nesting, connector endpoints,
 ports and route frames. External relationships are excluded. **Duplicate view** reuses
@@ -164,7 +171,11 @@ and deleting points participate in undo/redo.
   selected. After hovering, the buttons stay visible inside the rectangle
   enclosing the element and its buttons until the pointer reaches another node
   or leaves the area. The gaps remain available for canvas interaction.
-  Click an arrow button to open the visual element and relationship picker.
+  Hover over an arrow to see three common compatible types with the proposed
+  relationship. Choose one to create and connect immediately. With keyboard
+  focus on the arrow, press Down to reach these choices or Escape to dismiss.
+  Choose **Other…** below the suggestions or click the arrow itself to open
+  the full element and relationship picker in either notation.
   The chosen side is shown in the heading; new or reused elements are placed on
   that side, center-aligned, moving farther outward when space is occupied.
   Connectors attach to the facing sides. Reversing the relationship preserves

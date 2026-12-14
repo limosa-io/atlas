@@ -8,7 +8,7 @@ export interface MenuAction {
   shortcut?: string;
 }
 export type ContextTarget = {
-  kind: "node" | "edge" | "pane" | "element" | "view";
+  kind: "node" | "edge" | "pane" | "element" | "view" | "bpmn";
   id?: string;
 };
 

@@ -54,7 +54,7 @@ test("native import and every export format, cancellation and write failure", as
   await projectAction(page, "Import");
   await page.getByRole("button", { name: "Choose file…" }).click();
   await page.getByRole("button", { name: "Open imported model" }).click();
-  for (const format of ["json", "exchange", "archi", "zip", "svg", "png"]) {
+  for (const format of ["json", "exchange", "archi", "zip", "svg", "png", "pptx"]) {
     await projectAction(page, "Export");
     await page.getByLabel("File format").selectOption(format);
     if (format === "json")
@@ -68,7 +68,8 @@ test("native import and every export format, cancellation and write failure", as
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   const writes = await page.evaluate(() => (window as any).fileTest.writes);
-  expect(writes).toHaveLength(6);
+  expect(writes).toHaveLength(7);
+  expect(writes[6].name).toMatch(/\.pptx$/);
   expect(JSON.parse(writes[0].text).id).toBe(model.id);
   expect(writes.every((w: { size: number }) => w.size > 0)).toBe(true);
   await projectAction(page, "Export");
@@ -91,7 +92,7 @@ test("native import and every export format, cancellation and write failure", as
   ).toBeEnabled();
   expect(
     await page.evaluate(() => (window as any).fileTest.writes.length),
-  ).toBe(6);
+  ).toBe(7);
 });
 
 test("unsupported browsers use file input and real downloads", async ({
@@ -135,16 +136,26 @@ test("import guidance can be skipped across reloads only after continuing", asyn
   const guide = page.getByRole("dialog", { name: "Import a model" });
   const skip = guide.getByRole("checkbox", { name: "Don’t show me next time" });
   await projectAction(page, "Import");
-  for (const term of [
-    ".xml",
-    ".archimate",
-    ".zip",
-    ".json",
-    "Bizzdesign",
-    "BlueDolphin",
-    "Enterprise Architect",
-  ])
-    await expect(guide).toContainText(term);
+  const formats = guide.getByRole("table", { name: "Supported imports" });
+  for (const [name, extensions] of [
+    ["ArchiMate Model Exchange", ".xml"],
+    ["Archi", ".archimate .zip"],
+    ["Bizzdesign Enterprise Studio", ".xma .xmam"],
+    ["BlueDolphin", ".xml .zip"],
+    ["Sparx Enterprise Architect", ".xml .qea .qeax"],
+    ["SAP LeanIX", ".xlsx"],
+    ["Limosa Atlas", ".json"],
+    ["BPMN 2.0", ".bpmn .bpmn2 .xml"],
+    ["Reference images", ".svg .png"],
+  ]) {
+    const row = formats
+      .getByRole("rowheader", { name: new RegExp("^" + name + "\\b") })
+      .locator("..");
+    await expect(row.locator("code")).toHaveText(extensions.split(" "));
+  }
+  expect(await guide.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+    true,
+  );
   await guide.screenshot({
     path: `test-results/import-guide-${info.project.name}.png`,
   });
@@ -161,4 +172,17 @@ test("import guidance can be skipped across reloads only after continuing", asyn
   await projectAction(page, "Import");
   await (await next).setFiles([]);
   await expect(guide).toHaveCount(0);
+});
+
+test("drop a file in the import guide to review it", async ({ page }) => {
+  await page.goto("/");
+  await projectAction(page, "Import");
+  await page.locator(".file-drop").evaluate((el, json) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File([json], "architecture.json"));
+    el.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true }));
+  }, JSON.stringify(sampleModel()));
+  await expect(
+    page.getByRole("button", { name: "Open imported model" }),
+  ).toBeVisible();
 });

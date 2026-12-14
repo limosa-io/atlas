@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onBeforeUnmount } from "vue";
-import { ChevronDown, LayoutGrid } from "lucide-vue-next";
+import { ChevronDown, LayoutGrid, Route } from "lucide-vue-next";
 import {
   layoutStrategies,
   type LayoutStrategy,
@@ -13,8 +13,8 @@ const preservePoints = defineModel<boolean>("preservePoints", {
 const automaticRouting = defineModel<boolean>("automaticRouting", {
   default: true,
 });
-defineProps<{ busy: boolean }>();
-const emit = defineEmits<{ apply: [] }>();
+defineProps<{ bpmn?: boolean; busy: boolean; hasConnections: boolean }>();
+const emit = defineEmits<{ apply: []; reroute: [] }>();
 const open = ref(false);
 const root = ref<HTMLElement>();
 const toggle = ref<HTMLButtonElement>();
@@ -64,6 +64,17 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
     >
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
+    <button
+      class="reroute-view"
+      :disabled="busy || !hasConnections"
+      title="Set both ends of every connection to Automatic without moving elements"
+      @click="
+        open = false;
+        emit('reroute');
+      "
+    >
+      <Route :size="16" aria-hidden="true" />Reroute view
+    </button>
     <div v-if="open" id="auto-layout-options" class="auto-layout-options">
       <label
         >Strategy
@@ -73,7 +84,9 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
           :disabled="busy"
         >
           <option
-            v-for="option in layoutStrategies"
+            v-for="option in layoutStrategies.filter(
+              (o) => !bpmn || o.id !== 'archimate',
+            )"
             :key="option.id"
             :value="option.id"
           >
@@ -96,12 +109,12 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
         <input v-model="automaticRouting" type="checkbox" :disabled="busy" />
         <span>Set all connections to Automatic routing</span>
       </label>
-      <label v-if="automaticRouting" class="auto-layout-routing">
+      <label class="auto-layout-routing">
         <input v-model="preservePoints" type="checkbox" :disabled="busy" />
         <span>Keep manual bends and guided points</span>
       </label>
-      <p v-if="automaticRouting">
-        Both ends of every connection in this view switch to Automatic.
+      <p>
+        Reroute view sets both ends to Automatic and leaves elements in place.
       </p>
       <p>Choose a strategy, then click Auto layout.</p>
     </div>
@@ -123,6 +136,10 @@ onBeforeUnmount(() => document.removeEventListener("pointerdown", outside));
   margin-left: -1px;
   padding-inline: 7px;
   flex: 0 0 auto;
+}
+.auto-layout-control .reroute-view {
+  margin-left: 5px;
+  white-space: nowrap;
 }
 .auto-layout-options {
   position: absolute;

@@ -267,3 +267,45 @@ export function crowdedRequirementFixture(count: 7 | 8 = 7) {
   }));
   return model;
 }
+
+// Two sets of links compete for the same corridors between the twelve boxes.
+export function sharedRunsFixture(seed = 1) {
+  const model = denseFixture(seed);
+  const extra = denseFixture(seed + 200);
+  for (const relationship of extra.relationships)
+    model.relationships.push({ ...relationship, id: relationship.id + "b" });
+  for (const edge of extra.views[0].connections)
+    model.views[0].connections.push({
+      ...edge,
+      id: edge.id + "b",
+      relationshipId: edge.relationshipId + "b",
+    });
+  return model;
+}
+
+// A narrow gap above the source forces independent best-effort solves.
+export function tightRunsFixture(vertical = false) {
+  const model = fixture();
+  const view = model.views[0];
+  Object.assign(view.nodes[0], { width: 200, y: 18 });
+  Object.assign(view.nodes[1], { width: 200, y: 360, x: 650 });
+  Object.assign(view.nodes[2], { x: -10, y: -100, height: 100, width: 900 });
+  if (vertical)
+    for (const n of view.nodes) {
+      [n.x, n.y] = [n.y, n.x];
+      [n.width, n.height] = [n.height, n.width];
+    }
+  const side = vertical ? "left" : "top";
+  view.connections = Array.from({ length: 5 }, (_, i) => ({
+    ...view.connections[0],
+    id: "tight-" + i,
+    routing: {
+      mode: "automatic",
+      style: "orthogonal",
+      points: [],
+      source: { mode: "side", side },
+      target: { mode: "side", side },
+    },
+  }));
+  return model;
+}

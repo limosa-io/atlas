@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { Pencil } from "lucide-vue-next";
+import { Pencil, Presentation } from "lucide-vue-next";
 import { computed, ref } from "vue";
 import ViewpointGuide from "./ViewpointGuide.vue";
 import {
   layoutStrategies,
   type LayoutStrategy,
 } from "../../../packages/core/src/layout.js";
-import { symbolConcepts } from "../../../packages/diagram/src/notation.js";
+import { figureStyle, symbolConcepts } from "../../../packages/diagram/src/notation.js";
 import {
   label,
   uid,
   relationshipTypes,
+  shapes,
   type Model,
   type View,
   type Occurrence,
@@ -49,6 +50,7 @@ const emit = defineEmits<{
   zoomOut: [];
   error: [message: string];
   overview: [];
+  powerpoint: [];
   layout: [direction: string, selected: boolean, strategy: LayoutStrategy];
 }>();
 const toolsPanel = ref<HTMLDetailsElement>();
@@ -155,6 +157,12 @@ const repeated = computed(() =>
 const primary = computed(() =>
   props.view.nodes.find((n) => n.id === props.ids[0]),
 );
+const primaryStyle = computed(() => figureStyle({
+  ...primary.value,
+  concept: props.model.elements.find(e => e.id === primary.value?.elementId)?.type,
+  diagramTheme: props.view.diagramTheme,
+  container: props.view.nodes.some(n => n.parentId === primary.value?.id),
+}));
 const keys = computed(() =>
   [
     ...new Set(props.model.elements.flatMap((e) => Object.keys(e.properties))),
@@ -341,6 +349,22 @@ function presentation(key: string, value: unknown) {
           Fit selection</button
         ><button @click="emit('overview')">Toggle overview</button>
       </div>
+      <h3>Presentation</h3>
+      <label>
+        <input
+          type="checkbox"
+          :checked="view.diagramTheme === 'presentation'"
+          @change="emit('change', [{
+            type: 'setDiagramTheme',
+            viewId: view.id,
+            theme: ($event.target as HTMLInputElement).checked ? 'presentation' : 'standard'
+          }])"
+        />
+        Use presentation theme
+      </label>
+      <button @click="closeTools(); emit('powerpoint')">
+        <Presentation :size="16" /> Export PowerPoint slide…
+      </button>
       <h3>Selection</h3>
       <div class="tool-grid">
         <button @click="emit('select', 'all')">Select all</button
@@ -402,17 +426,17 @@ function presentation(key: string, value: unknown) {
             <label
               >Fill color<input
                 type="color"
-                :value="primary?.style.fillColor ?? '#ffffff'"
+                :value="primaryStyle.fill"
                 @change="style('fillColor', val($event))" /></label
             ><label
               >Border color<input
                 type="color"
-                :value="primary?.style.lineColor ?? '#536477'"
+                :value="primaryStyle.stroke"
                 @change="style('lineColor', val($event))" /></label
             ><label
               >Text color<input
                 type="color"
-                :value="primary?.style.fontColor ?? '#243443'"
+                :value="primaryStyle.text"
                 @change="style('fontColor', val($event))" /></label
             ><label
               >Font size<input
@@ -639,12 +663,39 @@ function presentation(key: string, value: unknown) {
         <label v-if="primary?.kind === 'shape'"
           >Shape<select
             :value="primary.shape ?? 'rectangle'"
-            @change="nodes({ shape: val($event) as 'rectangle' | 'ellipse' })"
+            @change="nodes({ shape: val($event) as Occurrence['shape'] })"
           >
-            <option>rectangle</option>
-            <option>ellipse</option>
+            <option v-for="shape in shapes" :key="shape">{{ shape }}</option>
           </select></label
         >
+        <template v-if="primary?.kind === 'shape'">
+          <label
+            >Rotation (degrees)<input
+              type="number"
+              step="any"
+              :value="Number(primary.style.rotation ?? 0)"
+              @change="style('rotation', Number(val($event)) % 360)"
+          /></label>
+          <label
+            >Opacity<input
+              type="range"
+              min="0"
+              max="1"
+              step=".05"
+              :value="Number(primary.style.opacity ?? 1)"
+              @change="style('opacity', Number(val($event)))"
+          /></label>
+          <label
+            >Border<select
+              :value="primary.style.border ?? 'solid'"
+              @change="style('border', val($event))"
+            >
+              <option>solid</option>
+              <option>dashed</option>
+              <option>none</option>
+            </select></label
+          >
+        </template>
         <label v-if="primary?.kind === 'viewReference'"
           >Linked view<select
             :value="primary.viewRef"

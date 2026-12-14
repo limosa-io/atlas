@@ -292,11 +292,15 @@ function clearPath(
   boxes: Box[],
   previous?: Point[],
 ) {
+  const relaxed = edge.routing?.status === "conflict";
   for (let i = 1; i < path.length; i++) {
     const a = path[i - 1],
       b = path[i];
     const unchanged = previous && a === previous[i - 1] && b === previous[i];
-    if (!unchanged && ((a.x !== b.x && a.y !== b.y) || distance(a, b) < 12))
+    if (
+      !unchanged &&
+      ((a.x !== b.x && a.y !== b.y) || distance(a, b) < (relaxed ? 2 : 12))
+    )
       return false;
     if (!unchanged) {
       // Orthogonal segments intersect an open rectangle exactly when their
@@ -307,7 +311,8 @@ function clearPath(
         bottom = Math.max(a.y, b.y);
       for (const box of boxes) {
         const margin =
-          ((box.id === edge.source && i === 1) ||
+          (relaxed ||
+          (box.id === edge.source && i === 1) ||
           (box.id === edge.target && i === path.length - 1)
             ? 0
             : 16) - 0.01;
@@ -339,13 +344,16 @@ function accept(line: Line, path: Point[]) {
   line.points = path.map(({ x, y }) => ({ x, y }));
   line.bounds = bounds(line.points);
   r.resolved = line.points;
-  r.signature = JSON.stringify([
-    line.points[0],
-    line.points.at(-1),
-    r.mode,
-    r.style,
-    [],
-  ]);
+  r.signature =
+    r.status === "conflict"
+      ? undefined
+      : JSON.stringify([
+          line.points[0],
+          line.points.at(-1),
+          r.mode,
+          r.style,
+          [],
+        ]);
   line.edge.bendpoints = line.points.slice(1, -1);
 }
 
@@ -724,13 +732,12 @@ export function reduceCrossings(view: View) {
     boxes.map((b) => b.id).filter((id) => !containers.has(id)),
   );
   const nested = view.nodes.some((n) => n.parentId);
-  const eligible = lines.filter(({ edge }) => {
+  const automatic = lines.filter(({ edge }) => {
     const r = edge.routing!;
     return (
       r.mode === "automatic" &&
       r.style === "orthogonal" &&
       !r.points.length &&
-      r.status === "ok" &&
       edge.source !== edge.target &&
       !anchored.has(edge.id) &&
       (r.containerPolicy !== "avoid" || !nested) &&
@@ -738,6 +745,9 @@ export function reduceCrossings(view: View) {
       leaves.has(edge.target)
     );
   });
+  const eligible = automatic.filter(
+    ({ edge }) => edge.routing!.status === "ok",
+  );
   orderTurns(eligible, lines, boxes);
   // Move longer runs before asking short local links to make detours.
   eligible.sort(
@@ -779,6 +789,147 @@ export function reduceCrossings(view: View) {
   }
   straightenFacing(eligible, lines, boxes);
   simplifyRoutes(eligible, lines, boxes);
+  // Fallback routes are solved individually. Give their shared corridors
+  // first choice of space before displacing any normally routed line.
+  const conflicts = automatic.filter(
+    ({ edge }) => edge.routing!.status === "conflict",
+  );
+  separateRuns([...conflicts, ...eligible], lines, boxes);
+}
+
+// Compare only the common span. A crossing or a single shared corner
+// does not reserve a parallel lane.
+function parallelGap(a: Point, b: Point, others: Line[]) {
+  const axis = a.x === b.x ? "x" : "y";
+  const along = axis === "x" ? "y" : "x";
+  const lo = Math.min(a[along], b[along]),
+    hi = Math.max(a[along], b[along]);
+  let gap = Infinity;
+  for (const { points } of others) {
+    for (let j = 1; j < points.length; j++) {
+      const c = points[j - 1],
+        d = points[j];
+      if (
+        c[axis] === d[axis] &&
+        Math.min(c[along], d[along]) < hi &&
+        Math.max(c[along], d[along]) > lo
+      )
+        gap = Math.min(gap, Math.abs(c[axis] - a[axis]));
+    }
+  }
+  return gap;
+}
+
+// A shared run has no transverse intersection, so the crossing pass can
+// leave it untouched. Slide just that run before trying a different route.
+function separateRuns(eligible: Line[], lines: Line[], boxes: Box[]) {
+  const byId = new Map(boxes.map((box) => [box.id, box]));
+  const minimumGap = laneSpacing / 2;
+  const work = lines.reduce((sum, line) => sum + line.points.length, 0);
+  let budget = 4_000_000;
+  for (const line of eligible) {
+    const { edge } = line;
+    const relaxed = edge.routing!.status === "conflict";
+    const others = lines.filter((o) => o !== line);
+    // Conflict endpoints are reattached on projection. Move only interior
+    // runs so that saved bends and the displayed endpoints stay aligned.
+    for (
+      let i = relaxed ? 2 : 1;
+      i < line.points.length - (relaxed ? 1 : 0);
+      i++
+    ) {
+      const path = line.points,
+        a = path[i - 1],
+        b = path[i];
+      const axis = a.x === b.x ? "x" : "y";
+      const along = axis === "x" ? "y" : "x";
+      if (a[axis] !== b[axis] || a[along] === b[along]) continue;
+      budget -= work;
+      if (budget < 0) return;
+      if (parallelGap(a, b, others) >= minimumGap) continue;
+      const fits = (end: "source" | "target", p: Point) => {
+        if (edge.routing![end]?.mode === "port") return false;
+        const box = byId.get(edge[end])!;
+        const span = axis === "x" ? box.width : box.height;
+        const margin = Math.min(16, span / 4);
+        return (
+          p[axis] >= box[axis] + margin &&
+          p[axis] <= box[axis] + span - margin &&
+          !others.some(
+            (o) =>
+              (o.edge.source === box.id && distance(o.points[0], p) < 12) ||
+              (o.edge.target === box.id && distance(o.points.at(-1)!, p) < 12),
+          )
+        );
+      };
+      let best: Point[] | undefined;
+      let score = Infinity;
+      const spacing = relaxed ? minimumGap : laneSpacing;
+      for (const step of [1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6]) {
+        const n = a[axis] + step * spacing;
+        budget -= work;
+        if (budget < 0) return;
+        const trial = path.slice();
+        trial[i - 1] = { ...a, [axis]: n };
+        trial[i] = { ...b, [axis]: n };
+        if (parallelGap(trial[i - 1], trial[i], others) < spacing) continue;
+        if (i === 1 ? !fits("source", trial[0]) : !keepsDirection(i - 2, i - 1))
+          continue;
+        if (
+          i === path.length - 1
+            ? !fits("target", trial[i])
+            : !keepsDirection(i + 1, i)
+        )
+          continue;
+        function keepsDirection(k: number, j: number) {
+          const delta = path[j][axis] - path[k][axis];
+          const min = relaxed
+            ? 2
+            : k === 0 || k === path.length - 1
+              ? markerClearance
+              : 12;
+          const length = Math.sign(delta) * (n - path[k][axis]);
+          // An extended neighbouring leg must also have a free lane.
+          return (
+            length >= min &&
+            (length <= Math.abs(delta) ||
+              parallelGap(path[j], trial[j], others) >= minimumGap)
+          );
+        }
+        if (!clearPath(trial, edge, boxes, path)) continue;
+        let count = 0;
+        for (const other of others) {
+          if ((budget -= other.points.length) < 0) return;
+          const all = intersections(trial, other.points, "all");
+          // Prefer intersections with room for a visible bridge.
+          count += 2 * all - intersections(trial, other.points, "visible");
+          if (count >= score) break;
+        }
+        // Offsets are nearest first, so keep the first tie.
+        if (count < score) {
+          score = count;
+          best = trial;
+          if (!score) break;
+        }
+      }
+      if (best) accept(line, best);
+      else if (!relaxed) {
+        // A pinned end or a narrow corridor may require changing sides.
+        const { best: alternative, tried } = search(
+          line,
+          lines,
+          boxes,
+          800,
+          crossings(line, lines) + 2,
+        );
+        budget -= tried * lines.length;
+        if (alternative.points !== path) {
+          accept(line, alternative.points);
+          break;
+        }
+      }
+    }
+  }
 }
 
 // Allocate facing connectors together. A side shared with an extra incoming

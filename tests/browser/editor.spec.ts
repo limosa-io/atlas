@@ -216,6 +216,7 @@ test("embedded MCP App negotiates with a host and sends revision-checked edits",
   }, project);
   const frame = page.frameLocator("iframe");
   await expect(frame.locator(".archi-node")).toHaveCount(9);
+  await frame.getByRole("button", { name: "Edit", exact: true }).click();
   await frame.locator(".archi-node").first().click();
   await frame.getByLabel("Element name").fill("Edited through MCP");
   await frame.getByLabel("Element name").press("Tab");

@@ -1,4 +1,6 @@
-import { XMLValidator } from "fast-xml-parser";
+import { readFolders } from "./folders.js";
+import { detect } from "./detect.js";
+import { layers, relationshipTypes } from "../../core/src/model.js";
 import {
   diagnostics,
   emptyModel,
@@ -14,24 +16,41 @@ import { MAX, pack, unpack } from "./archive.js";
 import { exportExchange, importExchange } from "./exchange.js";
 import { fingerprint } from "./source.js";
 import { array, builder, num, parser, txt } from "./xml.js";
+import { sparxXml, type ConnectorChoice } from "./sparx.js";
+type Source = NonNullable<Model["source"]>;
 export interface ImportResult {
+  connectors?: ConnectorChoice[];
+  format?: Source["format"] | "bluedolphin" | "json";
+  provenance?: { name?: string; modelId: string };
+  selections?: { id: string; name: string }[];
+  diagnostics?: { severity: string; message: string; objectId?: string }[];
   model: Model;
   summary: { elements: number; relationships: number; views: number };
   issues: string[];
 }
 export function importFile(input: Uint8Array | string): ImportResult {
-  const { xml, assets } = unpack(input);
+  const { xml, assets, archive, references, metadata } = unpack(input);
   if (new TextEncoder().encode(xml).length > MAX)
     throw Error("File exceeds the 20 MB limit.");
-  if (/<!DOCTYPE|<!ENTITY/i.test(xml))
+  const shapes = new Set<string>();
+  const format = detect(xml, shapes);
+  if (format === "sparx" && !references) {
+    const issues: string[] = [];
+    const connectors: ConnectorChoice[] = [];
+    const model = sparxXml(parser.parse(xml).Package, issues, connectors);
+    return {
+      ...finishImport(model, { format, xml, archive, assets, issues }),
+      connectors,
+    };
+  }
+  if (
+    (format !== "exchange" && format !== "archi") ||
+    (references && format !== "exchange")
+  )
     throw Error(
-      "XML declarations with external entities or document types are not supported.",
+      "Expected an ArchiMate model. Migration packages require Exchange XML.",
     );
-  if (XMLValidator.validate(xml) !== true)
-    throw Error("The XML is malformed. Check the original file and try again.");
   const root = parser.parse(xml).model;
-  if (!root) throw Error("No ArchiMate model was found.");
-  const format = root["@identifier"] ? "exchange" : "archi";
   const m = emptyModel(
     format === "exchange"
       ? txt(array(root.name)[0])
@@ -42,9 +61,59 @@ export function importFile(input: Uint8Array | string): ImportResult {
   const issues: string[] = [
     "Formal ArchiMate 3.2 language conformance has not been verified.",
   ];
-  if (format === "exchange") importExchange(root, m, assets);
+  if (shapes.size)
+    issues.push(
+      "BlueDolphin shapes are editable. Unrecognized outlines use rectangles. Rotated shapes, icons and text placement are approximate.",
+    );
+  if (format === "exchange") importExchange(root, m, assets, shapes);
   else importArchi(root, m, assets);
-  if (!m.views.length) m.views = emptyModel().views;
+  if (references) {
+    const elements = new Set(m.elements.map((e) => e.id)),
+      views = new Set(m.views.map((v) => v.id));
+    if (
+      references.some(
+        (r) =>
+          r.elementIds.some((id) => !elements.has(id)) ||
+          r.viewIds.some((id) => !views.has(id)),
+      )
+    )
+      throw Error("Migration links refer to missing elements or views.");
+    m.references = references;
+    m.migrationMetadata = metadata;
+    issues.push(
+      "Migration metadata and linked documents stay in this project. Export a migration ZIP or Editor JSON to keep them.",
+    );
+  }
+  return finishImport(
+    m,
+    { format, xml, archive, assets, issues },
+    shapes.size ? "bluedolphin" : format,
+  );
+}
+export function finishImport(
+  m: Model,
+  source: Source,
+  detected: ImportResult["format"] = source.format,
+): ImportResult {
+  const { format, xml, archive, assets, issues } = source;
+  if (m.folders.length && !m.catalog) readFolders(m, format === "archi");
+  const known = new Set<string>([
+    ...Object.values(layers).flat(),
+    ...relationshipTypes,
+  ]);
+  const unknown = [
+    ...new Set(
+      [...m.elements, ...m.relationships]
+        .map((e) => e.type)
+        .filter((t) => !known.has(t)),
+    ),
+  ];
+  if (unknown.length)
+    issues.push("Unsupported concept types: " + unknown.join(", "));
+  if (!m.views.length) {
+    issues.push("No diagrams found. Atlas will add an empty view.");
+    m.views = emptyModel().views;
+  }
   for (const view of m.views)
     for (const child of view.nodes) {
       const parent = view.nodes.find((n) => n.id === child.parentId);
@@ -135,19 +204,25 @@ export function importFile(input: Uint8Array | string): ImportResult {
   const unsupported =
     xml.match(/<(?:[\w-]+:)?(?:image|extension|connectionRouter|feature)\b/gi)
       ?.length ?? 0;
-  issues.push(
-    "The original source is retained. Export rebuilds supported content; unsupported extensions and some style details may be omitted.",
-  );
+  if (xml || archive)
+    issues.push(
+      "The original source is retained. Export rebuilds supported content; unsupported extensions and some style details may be omitted.",
+    );
   if (Object.keys(assets).length || unsupported)
     issues.push(
       "Image assets and unsupported content are retained in the project source; canvas placeholders may be shown.",
     );
   modelSchema.parse(m);
+  const checks = diagnostics(m);
+  const warnings = issues.map((message) => ({ severity: "warning", message }));
   issues.push(
-    ...diagnostics(m).map((d) => `${d.severity}: ${d.objectId}: ${d.message}`),
+    ...checks.map((d) => `${d.severity}: ${d.objectId}: ${d.message}`),
   );
-  m.source = { format, xml, assets, issues, baseline: fingerprint(m) };
+  m.source = { ...source, baseline: fingerprint(m) };
   return {
+    format: detected,
+    provenance: { name: source.name, modelId: source.modelId ?? m.id },
+    diagnostics: [...warnings, ...checks],
     model: m,
     summary: {
       elements: m.elements.length,
@@ -163,17 +238,34 @@ export function exportFile(
   acknowledgeLoss = false,
   viewIds?: string[],
 ): { xml: string; issues: string[] } {
+  const omitted =
+    model.references?.length || model.migrationMetadata
+      ? [
+          "This format omits reference documents, their links and migration metadata.",
+        ]
+      : [];
+  if (
+    model.catalog?.fields.length ||
+    model.catalog?.filters.length ||
+    model.catalog?.templates.length ||
+    model.elements.some((e) => e.detailViewId)
+  )
+    omitted.push(
+      "Use Editor JSON to retain field definitions, saved filters, template settings and detail view links.",
+    );
+  if (omitted.length && !acknowledgeLoss) throw Error(omitted[0]);
   if (
     model.source?.format === format &&
     !viewIds &&
     model.source.baseline === fingerprint(model)
   )
-    return { xml: model.source.xml, issues: [] };
+    return { xml: model.source.xml, issues: omitted };
   const issues = model.source
     ? [
         "Export rebuilds supported content. Recover the original source to retain unsupported extensions exactly.",
       ]
     : [];
+  issues.push(...omitted);
   if (model.source && format !== model.source.format)
     issues.push(
       "Format conversion may omit folders, native styling and unsupported visual content.",
@@ -185,7 +277,8 @@ export function exportFile(
   if (
     model.views.some(
       (v) =>
-        v.presentation?.enabled ||
+        v.diagramTheme === "presentation" ||
+          v.presentation?.enabled ||
         v.nodes.some(
           (n) =>
             n.imageData ||
@@ -196,7 +289,7 @@ export function exportFile(
     )
   )
     issues.push(
-      "XML retains supported concepts and diagrams; image data, locks, collapsed state, conditional presentation and some annotation appearance are not portable. Export JSON to retain all editor data.",
+      "XML retains supported concepts and diagrams; image data, locks, collapsed state, diagram themes, conditional presentation and some annotation appearance are not portable. Export JSON to retain all editor data.",
     );
   if (
     format === "archi" &&
@@ -218,6 +311,12 @@ export function exportFile(
         r.properties["archimateai:isDirected"] = "true";
   if (viewIds) {
     m.views = m.views.filter((v) => viewIds.includes(v.id));
+    if (!m.views.length) throw Error("Select an existing view to export.");
+    // The full organization tree can refer to content outside this selection.
+    if (m.views.length < model.views.length) {
+      m.folders = [];
+      if (m.catalog) m.catalog.folders = [];
+    }
     const ids = new Set(
       m.views.flatMap((v) => v.nodes.map((n) => n.elementId)),
     );

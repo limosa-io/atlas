@@ -757,15 +757,8 @@ dd {
   font-size: 13px;
   line-height: 1.5;
 }
-.import-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.import-actions label {
-  margin: 0;
+.dialog.import-guide {
+  max-width: 680px;
 }
 .provider-buttons {
   display: flex;
@@ -1338,6 +1331,10 @@ dd {
   #project-menu .selection-word {
     display: none;
   }
+  #project-menu .reroute-view {
+    width: 100%;
+    margin: 6px 0 0;
+  }
   #project-menu .auto-layout-control {
     grid-column: 1 / -1;
     flex-wrap: wrap;
@@ -1417,3 +1414,4 @@ dd {
     overflow: hidden;
   }
 }
+.canvas-heading .crumb{max-width:95px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block;color:var(--muted);font-size:12px;padding:2px;border:none;background:none}

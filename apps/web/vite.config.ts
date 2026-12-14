@@ -17,7 +17,11 @@ export default defineConfig({
       },
     }],
   },
-  optimizeDeps: { exclude: ["libxml2-wasm", "libavoid-js"] },
+  optimizeDeps: {
+    // Avoid reloading an open export when Vite first discovers worker imports.
+    include: ["pptxgenjs", "elkjs/lib/elk-api.js", "saxes", "fflate", "sql.js"],
+    exclude: ["libxml2-wasm", "libavoid-js"],
+  },
   server: {
     port: 5183,
     strictPort: true,

@@ -37,6 +37,7 @@ export function useEditorKeyboard(
   } = options;
   function keydown(e: KeyboardEvent) {
     if (e.defaultPrevented || contextMenuOpen()) return;
+    if (store.bpmn && !modal.value && e.key !== "Escape") return;
     if (
       (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) &&
       (e.target as HTMLElement)?.closest(".canvas-pane")
@@ -142,7 +143,27 @@ export function useEditorKeyboard(
   // Own arrow movement before Vue Flow handles focused nodes locally.
   // All movement must pass through canonical commands for persistence and undo.
   function captureArrow(e: KeyboardEvent) {
-    if (e.key.startsWith("Arrow")) keydown(e);
+    if (
+      store.bpmn &&
+      !modal.value &&
+      (e.ctrlKey || e.metaKey) &&
+      ["z", "y"].includes(e.key.toLowerCase()) &&
+      !(e.target as HTMLElement)?.closest(
+        "input,textarea,select,[contenteditable=true]",
+      )
+    ) {
+      e.preventDefault();
+      e.stopPropagation();
+      void (e.shiftKey || e.key.toLowerCase() === "y"
+        ? store.redo()
+        : store.undo());
+      return;
+    }
+    if (
+      e.key.startsWith("Arrow") &&
+      !(e.target as HTMLElement)?.closest(".quick-connect-arrows")
+    )
+      keydown(e);
   }
   onMounted(() => window.addEventListener("keydown", captureArrow, true));
   onUnmounted(() => window.removeEventListener("keydown", captureArrow, true));

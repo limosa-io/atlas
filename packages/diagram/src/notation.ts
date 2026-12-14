@@ -1,3 +1,4 @@
+import { decoration } from "./decorations.js";
 import { wrapText, textFontSize } from "../../core/src/text-sizing.js";
 export { wrapText } from "../../core/src/text-sizing.js";
 import { humanize, layerColors, layerOf } from "../../core/src/model.js";
@@ -38,19 +39,47 @@ export function color(value: unknown, fallback: string): string {
   }
   return fallback;
 }
+// Tinted containers keep lines visible. Authored and conditional colors take
+// precedence over the palette, and standalone symbols retain their canvas ink.
+const presentationPalette: Record<string, [string, string, string, string]> = {
+  // face, lettering, container, outline
+  Business: ["#ffd16a", "#422d06", "#fff7e2", "#976208"],
+  Application: ["#195795", "#ffffff", "#eaf3ff", "#144779"],
+  Technology: ["#096952", "#ffffff", "#e4f6ed", "#095543"],
+  Strategy: ["#ffad79", "#4b230e", "#fff1e8", "#a54812"],
+  Motivation: ["#705198", "#ffffff", "#f4edfc", "#594079"],
+  Implementation: ["#a73855", "#ffffff", "#fcecf0", "#862b45"],
+  Other: ["#435974", "#ffffff", "#eef2f6", "#31455e"],
+};
 export function figureStyle(data: any) {
   const s = data.style ?? {};
+  const layer = layerOf(data.concept ?? "");
+  const presentation =
+    data.diagramTheme === "presentation" &&
+    data.kind === "element" &&
+    !/Junction$/.test(data.concept) &&
+    (data.container || s.notation !== "symbol");
+  const [face, lettering, tint, outline] = presentationPalette[layer];
+  const container = data.container || data.concept === "Grouping";
+  const customFill = color(s.fillColor, "");
+  const customText = color(s.fontColor ?? s.font?.color, "");
+  const palette = presentation && !customFill && !customText;
   return {
-    fill: color(
-      s.fillColor,
-      data.kind === "note"
-        ? "#fffcea"
-        : data.kind === "group"
-          ? "#f3f5f7"
-          : layerColors[layerOf(data.concept ?? "")],
-    ),
-    stroke: color(s.lineColor, "#536477"),
-    text: color(s.fontColor ?? s.font?.color, "#243443"),
+    presentation,
+    fill:
+      customFill ||
+      (palette
+        ? container
+          ? tint
+          : face
+        : data.kind === "note"
+          ? "#fffcea"
+          : data.kind === "group"
+            ? "#f3f5f7"
+            : layerColors[layer]),
+    stroke: color(s.lineColor, palette ? outline : "#536477"),
+    text:
+      customText || (palette ? (container ? outline : lettering) : "#243443"),
     size: textFontSize(s),
     lineWidth: Math.max(
       0.5,
@@ -71,6 +100,13 @@ export function figureStyle(data: any) {
   };
 }
 export function figureSvg(data: any, width: number, height: number): string {
+  const body = figureBody(data, width, height);
+  if (data.kind !== "shape") return body;
+  const angle = Number(data.style?.rotation) % 360 || 0;
+  const opacity = Math.min(1, Math.max(0, Number(data.style?.opacity ?? 1)));
+  return `<g transform="rotate(${angle} ${width / 2} ${height / 2})" opacity="${opacity}">${body}</g>`;
+}
+function figureBody(data: any, width: number, height: number) {
   const s = figureStyle(data),
     concept = data.concept ?? "",
     kind = data.kind ?? "element";
@@ -80,9 +116,9 @@ export function figureSvg(data: any, width: number, height: number): string {
   if (junction)
     return `<circle cx="${w / 2}" cy="${h / 2}" r="${Math.max(1, Math.min(w, h) / 2 - 2)}" fill="${concept === "AndJunction" ? s.stroke : "#ffffff"}" stroke="${s.stroke}" stroke-width="${s.lineWidth}"/>`;
   const mark = kind === "element" ? glyph(concept) : undefined;
-  const draw = (fill: string, strokeWidth: number) =>
+  const draw = (fill: string, strokeWidth: number, ink = s.stroke) =>
     mark
-      ? `<g color="${s.stroke}" fill="${fill}" stroke="${s.stroke}" stroke-width="${strokeWidth}" stroke-linejoin="round" stroke-linecap="round">${glyphPaths(mark)}</g>`
+      ? `<g color="${ink}" fill="${fill}" stroke="${ink}" stroke-width="${strokeWidth}" stroke-linejoin="round" stroke-linecap="round">${glyphPaths(mark)}</g>`
       : "";
   if (data.style?.notation === "symbol" && mark && !data.container) {
     const lines = wrapText(
@@ -110,12 +146,16 @@ export function figureSvg(data: any, width: number, height: number): string {
       : layerOf(concept) === "Motivation"
         ? `<path d="M${1 + cut} 1H${w - 1 - cut}l${cut} ${cut}V${h - 1 - cut}l-${cut} ${cut}H${1 + cut}l-${cut} -${cut}V${1 + cut}Z"`
         : `<rect x="1" y="1" width="${w - 2}" height="${h - 2}" rx="${behavior ? 14 : 0}"`;
+  const outline =
+    kind === "shape" ? (decoration(data.shape, w, h) ?? shape) : shape;
   const border =
     kind === "text"
       ? ""
-      : `${shape} fill="${s.fill}" stroke="${s.stroke}" stroke-width="${s.lineWidth}"${kind === "group" || kind === "note" || concept === "Grouping" ? ' stroke-dasharray="5 3"' : ""}/>`;
+      : `${outline} fill="${s.fill}" stroke="${data.style?.border === "none" ? "none" : s.stroke}" stroke-width="${s.lineWidth}"${data.style?.border === "dashed" || kind === "group" || kind === "note" || concept === "Grouping" ? ' stroke-dasharray="5 3"' : ""}/>`;
+  const iconY =
+    s.presentation && !data.container ? Math.max(2, (h - 24) / 2) : 6;
   const icon = mark
-    ? `<svg x="${w - 34}" y="6" width="28" height="24" viewBox="0 0 28 24">${draw("none", 1.3)}</svg>`
+    ? `<svg x="${w - 34}" y="${iconY}" width="28" height="24" viewBox="0 0 28 24">${draw("none", s.presentation ? 1.7 : 1.3, s.presentation ? s.text : s.stroke)}</svg>`
     : "";
   const image =
     kind === "image" &&
@@ -125,6 +165,7 @@ export function figureSvg(data: any, width: number, height: number): string {
       ? `<image href="${data.imageData}" x="2" y="2" width="${w - 4}" height="${h - 4}" preserveAspectRatio="xMidYMid meet"/>`
       : "";
   if (image) return border + image;
+  if (kind === "shape" && !data.label) return border;
   const lines = wrapText(
     data.label || "Untitled",
     Math.max(10, w - (icon ? 50 : 24)),
@@ -144,7 +185,7 @@ export function figureSvg(data: any, width: number, height: number): string {
         : Math.max(16, (h - block) / 2 + 4);
   const x =
     s.align === "center"
-      ? w / 2
+      ? w / 2 - (s.presentation && icon ? 12 : 0)
       : s.align === "right"
         ? w - (icon ? 38 : 12)
         : 14;
@@ -152,7 +193,10 @@ export function figureSvg(data: any, width: number, height: number): string {
     s.align === "center" ? "middle" : s.align === "right" ? "end" : "start";
   return (
     border +
+    (data.viewRef && kind === "element"
+      ? `<path d="M5 14L14 5M6 5H14V13" fill="none" stroke="${s.presentation ? s.text : "#245c52"}" stroke-width="2"/>`
+      : "") +
     icon +
-    `<g font-family="ui-sans-serif, system-ui, sans-serif" fill="${s.text}" text-anchor="${anchor}"><text font-size="${s.size}" font-weight="${s.bold ? 600 : 400}">${lines.map((l, i) => `<tspan x="${x}" y="${top + s.size + i * lineHeight}">${escapeXml(l)}</tspan>`).join("")}</text>${typeLabel ? `<text x="${x}" y="${top + lines.length * lineHeight + 14}" font-size="10">${escapeXml(typeLabel)}</text>` : ""}${kind === "viewReference" ? `<text x="${x}" y="${h - 10}" font-size="10">Open linked view</text>` : ""}</g>`
+    `<g font-family="ui-sans-serif, system-ui, sans-serif" fill="${s.text}" text-anchor="${anchor}"><text font-size="${s.size}" font-weight="${s.bold ? (s.presentation ? 700 : 600) : 400}">${lines.map((l, i) => `<tspan x="${x}" y="${top + s.size + i * lineHeight}">${escapeXml(l)}</tspan>`).join("")}</text>${typeLabel ? `<text x="${x}" y="${top + lines.length * lineHeight + 14}" font-size="10"${s.presentation ? ' opacity="0.88" font-weight="500"' : ""}>${escapeXml(typeLabel)}</text>` : ""}${kind === "viewReference" ? `<text x="${x}" y="${h - 10}" font-size="10">Open linked view</text>` : ""}</g>`
   );
 }

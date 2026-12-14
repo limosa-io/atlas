@@ -25,7 +25,8 @@ export const num = (v: any, f = 0) =>
   Number.isFinite(Number(v)) && v !== undefined ? Number(v) : f;
 export const encoded = (b: Uint8Array) => {
   let s = "";
-  for (const n of b) s += String.fromCharCode(n);
+  for (let i = 0; i < b.length; i += 16384)
+    s += String.fromCharCode(...b.subarray(i, i + 16384));
   return btoa(s);
 };
 export const decoded = (s: string) =>

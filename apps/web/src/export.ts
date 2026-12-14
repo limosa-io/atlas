@@ -1,17 +1,22 @@
-import type { Model, View } from "../../../packages/core/src/model.js";
-import { viewSvg } from "../../../packages/diagram/src/svg.js";
 export { viewSvg } from "../../../packages/diagram/src/svg.js";
-export async function exportPng(model: Model, view: View) {
-  const svg = viewSvg(model, view),
-    url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+export async function exportPng(
+  source: string | Promise<string>,
+  maxScale = 2,
+) {
+  const svg = await source;
+  const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const scale = Math.min(2, 8192 / Math.max(img.width, img.height));
+    const scale = Math.min(
+      maxScale,
+      8192 / Math.max(img.width, img.height),
+      Math.sqrt(50_000_000 / (img.width * img.height)),
+    );
     const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(img.width * scale));
-    canvas.height = Math.max(1, Math.round(img.height * scale));
+    canvas.width = Math.max(1, Math.floor(img.width * scale));
+    canvas.height = Math.max(1, Math.floor(img.height * scale));
     const ctx = canvas.getContext("2d");
     if (!ctx) throw Error("PNG rendering is unavailable in this browser.");
     ctx.scale(scale, scale);
@@ -29,14 +34,13 @@ export async function exportPng(model: Model, view: View) {
 
 /** Start the clipboard write during the click, before PNG decoding yields. */
 export async function copyView(
-  model: Model,
-  view: View,
+  svg: string | Promise<string>,
   format: "png" | "svg",
 ) {
   if (!navigator.clipboard)
     throw Error("Clipboard access is unavailable. Download the view instead.");
   if (format === "svg") {
-    await navigator.clipboard.writeText(viewSvg(model, view));
+    await navigator.clipboard.writeText(await svg);
     return;
   }
   if (!navigator.clipboard.write || typeof ClipboardItem === "undefined")
@@ -44,6 +48,6 @@ export async function copyView(
       "Copying PNG is unavailable in this browser. Download the PNG instead.",
     );
   await navigator.clipboard.write([
-    new ClipboardItem({ "image/png": exportPng(model, view) }),
+    new ClipboardItem({ "image/png": exportPng(svg) }),
   ]);
 }

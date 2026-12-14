@@ -1,0 +1,33 @@
+<MM_Document version="2.0" format="XML" includeMetaModels="false"
+ xmlns:p="http://www.bizzdesign.com/metamodels/MM_ModelPackage"
+ xmlns:a="http://www.bizzdesign.com/metamodels/ArchiMate3.0"
+ xmlns:d="http://www.bizzdesign.com/metamodels/MM_Diagram">
+ <MM_StorageUnit>
+  <p:MM_ModelPackage id="0">
+   <nm>Orders</nm>
+   <p:MM_Models name="models" id="1">
+    <a:ArchiMateMM_Model id="2">
+     <MM_ProfileValues><MM_Value name="nm">Shop</MM_Value></MM_ProfileValues>
+     <a:BusinessActor id="3"><MM_ProfileValues><MM_Value name="nm">Clerk</MM_Value></MM_ProfileValues></a:BusinessActor>
+     <a:BusinessProcess id="4"><MM_ProfileValues><MM_Value name="nm">Review</MM_Value></MM_ProfileValues></a:BusinessProcess>
+     <a:BusinessActorBusinessProcessAssignment id="5" from="3" to="4"/>
+     <a:AllView id="6">
+      <MM_ProfileValues><MM_Value name="nm">Overview</MM_Value></MM_ProfileValues>
+      <a:BusinessActorRef id="7" to="3"/>
+      <a:BusinessProcessRef id="8" to="4"/>
+      <a:BusinessActorBusinessProcessAssignmentRef id="9" to="5"/>
+     </a:AllView>
+     <d:MM_Diagram id="10">
+      <d:MM_Node id="11" mm_concept="Canvas" mm_semanticObject="6">
+       <d:MM_Graphics id="12">
+        <d:MM_Node id="13" mm_semanticObject="7"><d:MM_Color id="16" mm_r="255" mm_g="255" mm_b="181"/><MM_Rect x="10" y="20" w="180" h="80"/></d:MM_Node>
+        <d:MM_Node id="14" mm_semanticObject="8"><MM_Rect x="350" y="140" w="180" h="80"/></d:MM_Node>
+        <d:MM_DirectedRel id="15" mm_semanticObject="9" mm_from="13" mm_to="14"><d:MM_Point id="17" mm_x="440" mm_y="60"/></d:MM_DirectedRel>
+       </d:MM_Graphics>
+      </d:MM_Node>
+     </d:MM_Diagram>
+    </a:ArchiMateMM_Model>
+   </p:MM_Models>
+  </p:MM_ModelPackage>
+ </MM_StorageUnit>
+</MM_Document>

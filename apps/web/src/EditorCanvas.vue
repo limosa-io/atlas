@@ -13,6 +13,7 @@ import {
 } from "@vue-flow/core";
 import type { Point, Port, Routing } from "../../../packages/core/src/model.js";
 import ArchiEdge from "../../../packages/diagram/src/ArchiEdge.vue";
+import type { QuickChoice } from "../../../packages/diagram/src/QuickConnectArrows.vue";
 import ArchiNode from "../../../packages/diagram/src/ArchiNode.vue";
 import ConnectionAnchor from "../../../packages/diagram/src/ConnectionAnchor.vue";
 const props = defineProps<{
@@ -47,7 +48,7 @@ const emit = defineEmits<{
   edgeUpdateEnd: [event: FlowEvents["edgeUpdateEnd"]];
 
   connectExisting: [id: string];
-  quickConnect: [id: string, side: Port["side"]];
+  quickConnect: [id: string, side: Port["side"], choice?: QuickChoice];
   rename: [id: string, value: string];
   portMove: [
     id: string,
@@ -234,7 +235,9 @@ function endTouch(event: TouchEvent) {
       ><ArchiNode
         v-bind="props"
         @connect-existing="emit('connectExisting', props.id)"
-        @quick-connect="emit('quickConnect', props.id, $event)"
+        @quick-connect="
+          (side, choice) => emit('quickConnect', props.id, side, choice)
+        "
         @rename="emit('rename', props.id, $event)"
         @port-move="emit('portMove', props.id, $event)"
         @port-add="emit('portAdd', props.id, $event)"

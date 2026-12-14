@@ -16,6 +16,7 @@ const emit = defineEmits([
   "quick-connect",
   "connect-existing",
 ]);
+const hovered = ref(false);
 const resizePreview = ref<{ width: number; height: number }>();
 const figureWidth = computed(
   () => resizePreview.value?.width ?? props.data.width,
@@ -35,7 +36,7 @@ const editingName = ref(false),
   nameInput = ref<HTMLInputElement>();
 function startRename() {
   if (
-    props.data.readOnlyLabel ||
+    props.data.viewRef || props.data.readOnlyLabel ||
     props.data.editPorts ||
     props.data.kind === "viewReference"
   )
@@ -160,7 +161,23 @@ function stopHoverTracking() {
   hoverTracking = undefined;
   nearQuickConnect.value = false;
 }
-function trackQuickConnect(event: PointerEvent) {
+const showResizeControls = computed(
+  () =>
+    !props.data.locked &&
+    !props.data.editPorts &&
+    (props.selected ||
+      resizePreview.value ||
+      (hovered.value &&
+        !editingName.value &&
+        !connectionStartHandle.value &&
+        !props.data.connectingElements)),
+);
+function enterNode(event: PointerEvent) {
+  stopHoverTracking();
+  hovered.value = event.pointerType !== "touch" && !event.buttons;
+}
+function leaveNode(event: PointerEvent) {
+  hovered.value = false;
   if (event.pointerType === "touch" || event.buttons || !event.relatedTarget)
     return;
   const node = event.currentTarget as HTMLElement;
@@ -221,23 +238,10 @@ const behavior = computed(() =>
 );
 </script>
 <template>
-  <NodeResizer
-    v-if="selected && !data.locked && !data.editPorts"
-    :is-visible="selected && !data.locked"
-    :keep-aspect-ratio="/Junction$/.test(data.concept ?? '')"
-    :min-width="data.minimumWidth ?? 24"
-    :min-height="data.minimumHeight ?? 24"
-    color="#245c52"
-    handle-class-name="box-resize-handle"
-    line-class-name="box-resize-edge"
-    @resize-start="previewResize"
-    @resize="previewResize"
-    @resize-end="finishResize"
-  />
   <div
     class="archi-node"
-    @pointerleave="trackQuickConnect"
-    @pointerenter="stopHoverTracking"
+    @pointerleave="leaveNode"
+    @pointerenter="enterNode"
     :class="{
       behavior,
       note: data.kind === 'note',
@@ -245,6 +249,7 @@ const behavior = computed(() =>
       container: data.container || data.concept === 'Grouping',
       grouping: data.concept === 'Grouping',
       selected,
+      resizable: showResizeControls,
       'near-quick-connect': nearQuickConnect,
       'quick-connect-enabled': data.canQuickConnect,
       connecting: connectionStartHandle?.type === 'source',
@@ -259,13 +264,26 @@ const behavior = computed(() =>
       (data.editPorts ? addPort($event) : startRename())
     "
   >
+    <NodeResizer
+      v-if="showResizeControls"
+      :keep-aspect-ratio="/Junction$/.test(data.concept ?? '')"
+      :min-width="data.minimumWidth ?? 24"
+      :min-height="data.minimumHeight ?? 24"
+      color="#245c52"
+      handle-class-name="box-resize-handle"
+      line-class-name="box-resize-edge"
+      @resize-start="previewResize"
+      @resize="previewResize"
+      @resize-end="finishResize"
+    />
     <QuickConnectArrows
       v-if="data.canQuickConnect && !editingName && !resizePreview"
       v-show="!connectionStartHandle"
       :node-id="id"
+      :suggestions="data.quickChoices"
       :show-connect="selected && data.singleSelected"
       @connect-existing="emit('connect-existing')"
-      @choose="emit('quick-connect', $event)"
+      @choose="(side, choice) => emit('quick-connect', side, choice)"
     />
     <template v-if="isConnectableType(data.concept ?? '')">
       <template v-for="side in ['left', 'right', 'top', 'bottom']" :key="side">
@@ -372,7 +390,8 @@ const behavior = computed(() =>
   background: #f3f5f799 !important;
   justify-content: flex-start;
 }
-.archi-node.selected {
+.archi-node.selected,
+.archi-node.resizable {
   outline: 2px solid var(--accent, #245c52);
   outline-offset: 3px;
 }

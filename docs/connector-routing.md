@@ -6,11 +6,11 @@ Select a connector to edit its routing in Properties:
 - **Guided** routes through ordered points you control. Drag a segment to add constraints, or add, reorder and edit points in Properties.
 - **Manual** preserves your polyline. A red route and an explanation identify collisions instead of silently moving your points.
 
-**Reroute selected** affects the selected connection. **Reroute view** affects every connection in the current view. Both set source and target attachments to Automatic, clear manual bends and guided points, and keep the line style. Named ports remain available on the shapes.
+**Reroute selected** affects the selected connection. **Reroute view**, next to **Auto layout**, affects every connection in the current view without moving elements. On small screens, open the project menu to find both actions. Both set source and target attachments to Automatic, clear manual bends and guided points, and keep the line style. Named ports remain available on the shapes.
 
 **Auto layout options** and **Preview layout** share the automatic routing setting, on by default. It resets both attachments and uses automatic orthogonal routing throughout the view, even when only selected objects move. Turn the setting off to leave attachment choices, routing modes, styles and points unchanged.
 
-Select **Keep manual bends and guided points** to retain those points and their routing modes and styles while letting the router choose both ends. This checkbox applies to rerouting and automatic layout until you uncheck it or reload the editor. It starts unchecked. Label settings stay in place. Undo restores the previous routing and any layout changes in one step.
+In **Auto layout options** or the selected connection’s properties, select **Keep manual bends and guided points** to retain those points and their routing modes and styles while letting the router choose both ends. This checkbox applies to rerouting and automatic layout until you uncheck it or reload the editor. It starts unchecked. Label settings stay in place. Undo restores the previous routing and any layout changes in one step.
 
 Selected connectors expose square segment handles and round bend/point handles. Dragging an automatic bend pins it and switches to Guided mode. Drag to move; hold Alt to bypass the 10-unit snap. Arrow keys move a focused handle (Shift for larger steps); Enter on a segment inserts a point; Delete removes a focused routing point; Escape cancels a drag. A completed drag is one undo operation. The numeric inspector provides a touch and keyboard alternative.
 
@@ -255,6 +255,28 @@ ends are left intact to preserve corners, endpoint markers and junctions.
 Gaps are hidden on a connector during its route-handle preview and recomputed
 from accepted geometry after editing. This is a readability convention, not a
 new ArchiMate relationship or a conformance claim.
+
+## Separate overlapping lines
+
+After straightening and simplifying routes, the router checks horizontal and
+vertical runs that share a stretch of the canvas. For eligible automatic
+orthogonal routes less than four model units apart, it tries nearby lanes
+at eight-unit intervals. It checks adjacent bends, shape clearance and
+attachment positions, preferring fewer crossings and room for bridges.
+When a segment cannot slide, it tries another path. A crossing can be
+preferable to hiding one line behind another.
+
+Red automatic orthogonal routes are solved individually when normal clearance
+is unavailable. The router separates their interior runs first, using
+four-unit steps in tight gaps. Endpoints stay fixed and the shifted segments
+must stay outside shapes. These routes remain red because normal marker and
+shape clearance may still be unavailable.
+
+Use **Reroute view** to refresh saved geometry. Select **Keep manual bends
+and guided points** first to preserve authored paths. The separation pass
+leaves manual and guided routes, named ports and lines used as attachment
+targets in place. Shared fixed endpoints, corridors too narrow for separate lanes
+and the search limit on large views can still leave overlaps.
 
 ## Marker clearance at bends
 

@@ -172,10 +172,15 @@ for (const scope of ["selected", "view"] as const) {
               '.vue-flow__edge[data-id="' + view.connections[0].id + '"]',
             )
             .dispatchEvent("click");
-        else if (mobile)
+        else {
+          await openProjectMenu(page);
           await page
-            .getByRole("button", { name: "Properties", exact: true })
+            .getByRole("button", { name: "Auto layout options" })
             .click();
+          await expect(
+            page.locator(".auto-layout-control .reroute-view"),
+          ).toBeVisible();
+        }
       };
       const keep = page.getByRole("checkbox", {
         name: "Keep manual bends and guided points",
@@ -203,15 +208,15 @@ for (const scope of ["selected", "view"] as const) {
         expect(reset.connections[1].routing?.points).toEqual(
           before.connections[1].routing?.points,
         );
-      if (mobile)
+      if (mobile && scope === "selected")
         await page.getByRole("button", { name: "Close properties" }).click();
       await page.getByRole("button", { name: "Undo", exact: true }).click();
       await expect.poll(saved).toEqual(before);
-      if (mobile)
+      if (mobile && scope === "selected")
         await page
           .getByRole("button", { name: "Properties", exact: true })
           .click();
-      if (!(await reroute.isVisible())) await open();
+      if (scope === "view" || !(await reroute.isVisible())) await open();
       await keep.check();
       await reroute.click();
       await expect

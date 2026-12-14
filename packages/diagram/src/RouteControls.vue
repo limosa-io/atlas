@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, onBeforeUnmount } from "vue";
-import { EdgeLabelRenderer, useVueFlow } from "@vue-flow/core";
+import ControlLayer from "./ControlLayer.vue";
+import { useVueFlow } from "@vue-flow/core";
 import {
   moveSegment,
   moveBend,
@@ -13,6 +14,12 @@ const props = defineProps<{
   endpoints?: Point[];
   orthogonal?: boolean;
   gridSize?: number;
+  camera?: {
+    x: number;
+    y: number;
+    zoom: number;
+    toWorld: (point: Point) => Point;
+  };
 }>();
 const emit = defineEmits<{
   edit: [
@@ -26,7 +33,10 @@ const emit = defineEmits<{
   ];
   preview: [points: Point[] | undefined];
 }>();
-const { screenToFlowCoordinate, viewport } = useVueFlow();
+const flow = props.camera ? undefined : useVueFlow();
+const viewport = computed(() => props.camera ?? flow!.viewport.value);
+const screenToFlowCoordinate = (p: Point) =>
+  props.camera ? props.camera.toWorld(p) : flow!.screenToFlowCoordinate(p);
 const active = ref("");
 const dragPosition = ref<Point>();
 const handles = computed(() =>
@@ -195,7 +205,7 @@ function key(e: KeyboardEvent, h: (typeof handles.value)[number]) {
 }
 </script>
 <template>
-  <EdgeLabelRenderer>
+  <ControlLayer :camera="camera">
     <button
       v-for="h in handles"
       :key="`${h.kind}-${h.index}`"
@@ -237,7 +247,7 @@ function key(e: KeyboardEvent, h: (typeof handles.value)[number]) {
     >
       <span aria-hidden="true"></span>
     </button>
-  </EdgeLabelRenderer>
+  </ControlLayer>
 </template>
 <style>
 /* Selected edges are elevated by Vue Flow. Keep interactive route handles above

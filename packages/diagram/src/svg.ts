@@ -22,10 +22,10 @@ import {
   routeBounds,
 } from "./crossings.js";
 import { edgeNotation } from "./edge-notation.js";
-import { labelPositions } from "./labels.js";
+import { labelPositions, relationshipLabel } from "./labels.js";
 import { escapeXml, figureStyle, figureSvg, wrapText } from "./notation.js";
 const esc = escapeXml;
-export function viewSvg(model: Model, view: View) {
+export function viewDrawing(model: Model, view: View, tight = false) {
   const hidden = hiddenNodes(view);
   view = {
     ...view,
@@ -39,68 +39,121 @@ export function viewSvg(model: Model, view: View) {
     view.nodes.map((n) => [n.id, absolutePosition(view, n.id)]),
   );
   const position = (id: string) => positions.get(id)!;
-  const textBounds = view.nodes.map((n) => {
-    const e = model.elements.find((e) => e.id === n.elementId),
-      data = { ...n, concept: e?.type };
-    const size = figureStyle(data).size;
-    const lines = wrapText(e ? label(e) : (n.label ?? ""), n.width - 50, size);
+  const containers = new Set(
+    view.nodes.flatMap((n) => (n.parentId ? [n.parentId] : [])),
+  );
+  const figures = orderedNodes(view).map((n) => {
+    const e = model.elements.find((e) => e.id === n.elementId);
+    const rule = view.presentation;
+    const extra =
+      rule?.enabled && rule.labelProperty && e?.properties[rule.labelProperty];
+    return {
+      ...n,
+      diagramTheme: view.diagramTheme,
+      viewRef: n.viewRef ?? e?.detailViewId,
+      style: presentationStyle(model, view, n),
+      concept: e?.type,
+      label: e ? label(e) + (extra ? "\n" + extra : "") : n.label,
+      container: containers.has(n.id),
+      muted:
+        rule?.enabled &&
+        rule.mutedValues?.includes(e?.properties[rule.property] ?? ""),
+    };
+  });
+  const textBounds = figures.map((n) => {
+    const size = figureStyle(n).size;
+    const lines = wrapText(
+      n.label ?? "",
+      Math.max(10, n.width - (n.kind === "element" ? 50 : 24)),
+      size,
+    );
+    const caption = n.kind === "element" && n.style.showType !== false ? 18 : 0;
     return {
       x: position(n.id).x + n.width,
       y:
         position(n.id).y +
-        Math.max(n.height, 32 + lines.length * size * 1.35 + 18),
+        Math.max(
+          n.height,
+          n.label ? 16 + lines.length * size * 1.35 + caption : 0,
+        ),
     };
   });
   const labelBounds = view.connections.flatMap((c) => {
     const p = labels.get(c.id);
-    const r = model.relationships.find((r) => r.id === c.relationshipId);
-    return p
-      ? [
-          {
-            x: p.x + (r ? label(r).length : (c.label ?? "").length) * 3.3 + 12,
-            y: p.y + 14,
-          },
-        ]
-      : [];
+    if (!p) return [];
+    const radius =
+      relationshipLabel(model, c.relationshipId, c.label).length * 3.6 + 12;
+    return [{ left: p.x - radius, x: p.x + radius, y: p.y + 14 }];
   });
-  const routePoints = view.connections.flatMap((c) => connectionPath(view, c));
+  const visibleConnections = view.connections.filter(
+    (c) => !isNestedConnection(view, c),
+  );
+  const routePoints = visibleConnections.flatMap((c) =>
+    connectionPath(view, c),
+  );
+  const crop = tight && !!view.nodes.length;
+  const margin = crop ? 12 : 30;
+  const legend = presentationLegend(model, view);
+  const legendWidth = legend.length
+    ? 60 +
+      Math.max(
+        view.presentation?.property.length ?? 0,
+        ...legend.map(
+          (e) => (e.value || "No value").length + (e.muted ? 9 : 0),
+        ),
+      ) *
+        8
+    : 0;
+  const pad = Math.max(
+    0,
+    ...view.nodes
+      .filter((n) => n.kind === "shape" && n.style.rotation)
+      .map(
+        (n) =>
+          (Math.hypot(n.width, n.height) - Math.min(n.width, n.height)) / 2,
+      ),
+  );
   const minX =
       Math.min(
-        0,
+        crop ? Infinity : 0,
         ...routePoints.map((p) => p.x),
-        ...[...labels.values()].map((p) => p.x - 150),
+        ...labelBounds.map((p) => p.left),
         ...view.nodes.map((n) => position(n.id).x),
-      ) - 30,
+      ) -
+      margin -
+      pad,
     minY =
       Math.min(
-        0,
+        crop ? Infinity : 0,
         ...routePoints.map((p) => p.y),
         ...[...labels.values()].map((p) => p.y - 12),
         ...view.nodes.map((n) => position(n.id).y),
-      ) - 30;
+      ) -
+      margin -
+      pad;
   const width =
       Math.max(
-        500,
+        crop ? -Infinity : 500,
+        minX + legendWidth,
         ...textBounds.map((p) => p.x),
         ...labelBounds.map((p) => p.x),
         ...routePoints.map((p) => p.x),
         ...view.nodes.map((n) => position(n.id).x + n.width),
       ) -
       minX +
-      30,
+      margin +
+      pad,
     height =
       Math.max(
-        300,
+        crop ? -Infinity : 300,
         ...textBounds.map((p) => p.y),
         ...labelBounds.map((p) => p.y),
         ...routePoints.map((p) => p.y),
         ...view.nodes.map((n) => position(n.id).y + n.height),
       ) -
       minY +
-      30;
-  const visibleConnections = view.connections.filter(
-    (c) => !isNestedConnection(view, c),
-  );
+      margin +
+      pad;
   const bridges = new Map<string, Point[]>();
   const gaps = crossingGaps(
     visibleConnections.map((c) => ({
@@ -149,22 +202,32 @@ export function viewSvg(model: Model, view: View) {
       return `<defs>${mask}<marker id="${id}-end" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">${n.endShape === "arrow" ? arrow : triangle}</marker><marker id="${id}-start" viewBox="0 0 14 12" refX="1" refY="6" markerWidth="12" markerHeight="10" orient="auto">${start}</marker></defs><path${holes.length ? ` mask="url(#${id}-crossings)"` : ""} d="${bridgePath(points, bridges.get(c.id))}" fill="none" stroke="#536477" stroke-width="1.4"${n.dash ? ` stroke-dasharray="${n.dash}"` : ""}${n.end ? ` marker-end="url(#${id}-end)"` : ""}${n.start ? ` marker-start="url(#${id}-start)"` : ""}/>${text ? `<text x="${pos.x}" y="${pos.y}" text-anchor="middle" dominant-baseline="central" font-size="11" font-family="sans-serif" fill="#243443" stroke="white" stroke-width="5" paint-order="stroke">${esc(text)}</text>` : ""}`;
     })
     .join("");
-  const containers = new Set(
-    view.nodes.flatMap((n) => (n.parentId ? [n.parentId] : [])),
-  );
   const shape = (container: boolean) =>
-    orderedNodes(view)
-      .filter((n) => containers.has(n.id) === container)
+    figures
+      .filter((n) => n.container === container)
       .map((n) => {
-        const e = model.elements.find((e) => e.id === n.elementId),
-          p = position(n.id);
-        return `<g opacity="${view.presentation?.enabled && view.presentation.mutedValues?.includes(e?.properties[view.presentation.property] ?? "") ? 0.35 : 1}" transform="translate(${p.x},${p.y})">${figureSvg({ ...n, style: presentationStyle(model, view, n), concept: e?.type, label: e ? label(e) + (view.presentation?.enabled && view.presentation.labelProperty && e.properties[view.presentation.labelProperty] ? "\n" + e.properties[view.presentation.labelProperty] : "") : n.label, container: containers.has(n.id) }, n.width, n.height)}</g>`;
+        const p = position(n.id);
+        return `<g opacity="${n.muted ? 0.35 : 1}" transform="translate(${p.x},${p.y})">${figureSvg(n, n.width, n.height)}</g>`;
       })
       .join("");
-  const legend = presentationLegend(model, view);
   const legendHeight = legend.length ? 32 + legend.length * 24 : 0;
   const legendSvg = legend.length
     ? `<g transform="translate(${minX + 20},${minY + height})" font-family="sans-serif" font-size="12" fill="#243443"><text y="16">${escapeXml(view.presentation?.property)}</text>${legend.map((e, i) => `<rect x="0" y="${24 + i * 24}" width="14" height="14" fill="${e.color}" stroke="#536477"/><text x="24" y="${36 + i * 24}">${escapeXml(e.value || "No value")}${e.muted ? " (dimmed)" : ""}</text>`).join("")}</g>`
     : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height + legendHeight}" viewBox="${minX} ${minY} ${width} ${height + legendHeight}"><title>${esc(label(view))}</title><rect x="${minX}" y="${minY}" width="${width}" height="${height + legendHeight}" fill="white"/>${shape(true)}${lines}${shape(false)}${legendSvg}</svg>`;
+  return {
+    width,
+    height: height + legendHeight,
+    minX,
+    minY,
+    viewBox: `${minX} ${minY} ${width} ${height + legendHeight}`,
+    content: shape(true) + lines + shape(false) + legendSvg,
+  };
+}
+
+export function viewSvg(model: Model, view: View) {
+  const { width, height, minX, minY, viewBox, content } = viewDrawing(
+    model,
+    view,
+  );
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="${viewBox}"><title>${esc(label(view))}</title><rect x="${minX}" y="${minY}" width="${width}" height="${height}" fill="white"/>${content}</svg>`;
 }

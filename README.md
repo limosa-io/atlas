@@ -14,12 +14,14 @@ Start modeling immediately, without an account. Keep projects local, or save the
 
 ## What you can do
 
-- Import ArchiMate Model Exchange XML, native Archi models and ZIP archives, or Limosa Atlas JSON. Select **Don’t show me next time** and then **Choose file…** to skip the format guide in this browser. You can still review each model before opening it.
+Use the [model inventory](docs/model-inventory.md) to edit typed properties, organize folders, review a relationship matrix, build roadmaps and compare updated files.
+
+- Import Exchange XML, Archi models, BlueDolphin ZIPs, Bizzdesign packages, Sparx native XML or Atlas JSON. Try experimental Sparx SQLite and LeanIX Excel imports. See [format limits](docs/compatibility.md). Select **Don’t show me next time** and then **Choose file…** to skip the format guide in this browser. You can still review each model before opening it.
 - Build views from shared elements and relationships. Rename an element once and update its occurrences across views.
 - Connect elements with guided ArchiMate relationship choices and identify modeling issues with built-in diagnostics.
 - Arrange diagrams with automatic layout, editable connector routes, grouping, nesting, notes and images.
 - Use undo/redo, copy/paste, duplication, keyboard controls and presentation options.
-- Export exchange XML, native Archi models, SVG/PNG diagrams and Editor JSON backups.
+- Export exchange XML, native Archi models, PowerPoint slides, SVG/PNG diagrams and Editor JSON backups.
 - Reopen local projects from browser storage, or explicitly upload them for cloud storage and scoped MCP access.
 
 Explore [current features](docs/editor-feature-status.md), [format compatibility](docs/compatibility.md) and [coverage](docs/coverage.md).
@@ -54,6 +56,12 @@ Elements belong to the model; views contain occurrences of those elements. Remov
 Use **Shift** to select multiple elements, **Ctrl/Cmd+C** and **V** to copy and paste, **Ctrl/Cmd+D** to duplicate, and **Ctrl/Cmd+Z** to undo. Grouping, nesting and routing have dedicated guides linked below.
 
 Export **Editor JSON** to back up your complete project independently of browser storage.
+
+## Present a diagram
+
+Open an ArchiMate view and choose **Edit view → Export PowerPoint slide**. Check the 16∶9 preview, edit or clear the title, and choose **Standard** or **Presentation**. Save the .pptx file to get one slide with a separate title and a high-resolution picture of the entire view. Change the diagram in Atlas and export again to update the picture.
+
+To keep the stronger colors and bolder labels in Atlas, select **Use presentation theme** when adding a view or in **Edit view**. Changing the theme in the export dialog affects only the slide.
 
 ## Model exchange
 

@@ -41,6 +41,9 @@ import {
   selectionFor,
 } from "../../../packages/core/src/editor.js";
 import type { LayoutStrategy } from "../../../packages/core/src/layout.js";
+import type { QuickChoice } from "../../../packages/diagram/src/QuickConnectArrows.vue";
+import { createConnected } from "../../../packages/core/src/modeling.js";
+import { defaultElementName } from "../../../packages/core/src/connection-defaults.js";
 import AutoLayoutControl from "./AutoLayoutControl.vue";
 import type { View } from "../../../packages/core/src/model.js";
 import { theme, toggleTheme } from "./theme";
@@ -55,6 +58,10 @@ const ExampleGallery = defineAsyncComponent(
 const CreateConnected = defineAsyncComponent(
   () => import("./CreateConnected.vue"),
 );
+const processEditor=ref<InstanceType<typeof BpmnEditor>>();
+const BpmnEditor=defineAsyncComponent(()=>import("./BpmnEditor.vue"));
+const CatalogDialog=defineAsyncComponent(()=>import("./CatalogDialog.vue"));
+import ImportGuide from "./ImportGuide.vue";
 const FileDialogs = defineAsyncComponent(() => import("./FileDialogs.vue"));
 import ModelNavigator from "./ModelNavigator.vue";
 
@@ -105,7 +112,9 @@ const navigator = ref<InstanceType<typeof ModelNavigator>>();
 const showOverview = ref(false);
 const layoutPreview = ref<View>(),
   layoutBaseline = ref("");
-const viewHistory = ref<string[]>([]);
+const viewHistory = ref<string[]>([]),forwardHistory=ref<string[]>([]);
+let traveling=false;
+const crumbs=computed(()=>viewHistory.value.slice(-3).map(id=>store.model.views.find(v=>v.id===id)).filter((v):v is View=>!!v));
 const snapToGrid = ref(true);
 const portEditing = ref(false);
 const showNestingLines = ref(false),
@@ -115,6 +124,8 @@ const paletteDragging = ref(false);
 const canvasPane = ref<HTMLElement>();
 const location = window.location;
 const store = useEditor();
+watch(()=>store.model.id,()=>{viewHistory.value=[];forwardHistory.value=[];traveling=true;nextTick(()=>traveling=false)});
+
 const compactScreen = window.matchMedia("(max-width: 1100px)");
 const compact = ref(compactScreen.matches);
 const projectMenu = ref<HTMLElement>();
@@ -174,6 +185,10 @@ const navigation = ref(false),
   connectMode = ref(false),
   connectStart = ref<string>(),
   localProjects = ref<any[]>([]),
+  notation = ref("archimate"),
+  usePresentationTheme = ref(false),
+  processTarget = ref(""),
+  processName = ref(""),
   viewName = ref(""),
   rename = ref(false);
 const {
@@ -212,6 +227,7 @@ const { copy, paste, duplicate, hasClipboard } = useClipboard(
 );
 const files = reactive(
   useModelFiles(store, {
+    processSvg: () => processEditor.value?.exportSvg(),
     busy,
     modal,
     safely,
@@ -246,13 +262,28 @@ function openConnected(
   connectStart.value = undefined;
   modal.value = "create-connected";
 }
-async function finishConnected(id: string) {
+function quickConnect(sourceId: string, side: ConnectionSide, choice?: QuickChoice) {
+  if (!choice) return openConnected(sourceId, undefined, false, side);
+  void safely(async () => {
+    const result = createConnected(plain(store.model), {
+      viewId: store.view.id,
+      sourceOccurrence: sourceId,
+      placementSide: side,
+      targetType: choice.id,
+      name: defaultElementName(choice.id),
+      relationshipType: choice.relationship,
+    });
+    await store.apply(result.commands);
+    await finishConnected(result.occurrenceId, sourceId);
+  });
+}
+async function finishConnected(id: string, sourceId = connectedDraft.value?.sourceId) {
   const zoom = viewport.value.zoom;
   modal.value = "";
   store.setSelection([id]);
   await nextTick();
   await fitView({
-    nodes: [id, connectedDraft.value?.sourceId ?? id],
+    nodes: [id, sourceId ?? id],
     padding: 0.3,
     minZoom: zoom,
     maxZoom: zoom,
@@ -471,9 +502,35 @@ function openContext(
       shortcut: "Ctrl/⌘ A",
     });
     item("fit", "Fit view", () => fitView({ padding: 0.2 }));
+  } else if (target.kind === "bpmn") {
+    const process = store.model.references?.find(r => r.format === "bpmn" && r.id === target.id);
+    if (!process) return;
+    const open = () => {
+      store.openBpmn(process.id);
+      navigation.value = false;
+    };
+    item("open", "Open", open);
+    item("rename", "Rename", () => {
+      processTarget.value = process.id;
+      processName.value = process.name;
+      modal.value = "rename-bpmn";
+    });
+    item("duplicate", "Duplicate view", () =>
+      store.apply([{type:"putReference",reference:{...process,id:uid(),name:process.name+" copy"}}]),
+    );
+    item("links", "ArchiMate links…", () => {
+      open();
+      modal.value = "references";
+    });
+    item("delete", "Delete view…", () => {
+      processTarget.value = process.id;
+      processName.value = process.name;
+      modal.value = "delete-bpmn";
+    }, {danger:true,separator:true});
   } else if (target.kind === "view") {
     const open = () => {
       store.viewId = target.id!;
+      if (store.bpmnId) store.openBpmn();
       store.setSelection();
       navigation.value = false;
     };
@@ -616,6 +673,8 @@ function chooseContext(action: MenuAction) {
       store.view.connections.some((c) => c.id === target.id)) ||
     (target.kind === "element" &&
       store.model.elements.some((e) => e.id === target.id)) ||
+    (target.kind === "bpmn" &&
+      store.model.references?.some(r=>r.format==="bpmn" && r.id===target.id)) ||
     (target.kind === "view" &&
       store.model.views.some((v) => v.id === target.id));
   closeContext(true);
@@ -810,12 +869,14 @@ function revealConnectionButtons(id: string) {
   });
 }
 function paletteOver(event: DragEvent) {
-  if (event.dataTransfer?.types.includes("application/x-archimate-element")) {
+  if (event.dataTransfer?.types.includes("Files") || event.dataTransfer?.types.includes("application/x-archimate-element")) {
     event.preventDefault();
     event.dataTransfer.dropEffect = "copy";
   }
 }
 function dropElement(event: DragEvent) {
+  const file=event.dataTransfer?.files[0];
+  if(file){event.preventDefault();void files.readFile(file);return;}
   const data = event.dataTransfer?.getData("application/x-archimate-element");
   paletteDragging.value = false;
   if (!data) return;
@@ -864,6 +925,7 @@ const preservePoints = ref(false);
 async function layout() {
   busy.value = true;
   await safely(async () => {
+    if(store.bpmn) return processEditor.value?.layout(layoutStrategy.value,layoutDirection.value,layoutAutomaticRouting.value);
     const view = await work({
       type: "layout",
       view: store.view,
@@ -974,13 +1036,13 @@ async function locateOccurrence(id: string, kind = "node") {
 }
 function openViewReference(id: string) {
   const n = store.view.nodes.find((n) => n.id === id);
-  if (n?.viewRef && store.model.views.some((v) => v.id === n.viewRef))
-    store.viewId = n.viewRef;
+  const target=n?.viewRef??store.model.elements.find(e=>e.id===n?.elementId)?.detailViewId;
+  if(target&&store.model.views.some(v=>v.id===target))void openExploredView(target);
 }
 watch(
   () => store.view.id,
   (id, old) => {
-    if (old && id !== old) viewHistory.value.push(old);
+    if (!traveling&&old && id !== old){viewHistory.value.push(old);forwardHistory.value=[];}
   },
 );
 const overviewBounds = computed(() => {
@@ -1009,14 +1071,17 @@ function toggleLegend(value: string) {
     },
   ]);
 }
-function previousView() {
-  const id = viewHistory.value.pop();
-  if (id && store.model.views.some((v) => v.id === id)) {
-    store.viewId = id;
-    nextTick(() => viewHistory.value.pop());
-  }
+function travel(from:string[],to:string[]){
+ while(from.length){
+ const id=from.pop()!;
+ if(!store.model.views.some(v=>v.id===id))continue;
+ to.push(store.view.id);traveling=true;
+ void openExploredView(id).finally(()=>traveling=false);
+ break;
+ }
 }
-
+function previousView(){travel(viewHistory.value,forwardHistory.value)}
+function forwardView(){travel(forwardHistory.value,viewHistory.value)}
 function locate(id: string, viewId?: string) {
   for (const v of store.model.views.filter((v) => !viewId || v.id === viewId)) {
     if (v.id === id) {
@@ -1043,9 +1108,43 @@ function locate(id: string, viewId?: string) {
   }
   notice.value = "This object has no visual occurrence in a view.";
 }
+async function changeProcess(remove = false) {
+  const process = store.model.references?.find(r=>r.format==="bpmn" && r.id===processTarget.value);
+  if (!process || busy.value || (!remove && !processName.value.trim())) return;
+  busy.value = true;
+  await safely(async () => {
+    await store.apply([remove
+      ? {type:"removeReference",id:process.id}
+      : {type:"putReference",reference:{...process,name:processName.value.trim()}}]);
+    modal.value = "";
+  });
+  busy.value = false;
+}
+watch(()=>store.bpmn?.id,()=>{
+  inspector.value=navigation.value=connectMode.value=false;
+  if(store.bpmn&&layoutStrategy.value==="archimate")layoutStrategy.value="flow";
+  pendingConnection.value=undefined;
+  connectStart.value=placement.value=undefined;
+  closeContext();
+});
 async function newView() {
+  if(busy.value)return;
+  if(notation.value==="bpmn"){
+    busy.value=true;
+    await safely(async()=>{
+      const {newProcess}=await import("../../../packages/adapters/src/bpmn.js");
+      const reference=newProcess(viewName.value.trim()||"New process");
+      await store.apply([{type:"putReference",reference}]);
+      store.openBpmn(reference.id);
+      modal.value=viewName.value="";
+    });
+    busy.value=false;
+    return;
+  }
+  store.openBpmn();
   const v = emptyModel().views[0];
   v.labels.en = viewName.value.trim() || "New view";
+  if (usePresentationTheme.value) v.diagramTheme = "presentation";
   await apply([{ type: "putView", view: v }]);
   store.viewId = v.id;
   viewName.value = "";
@@ -1115,7 +1214,7 @@ function startImport() {
   }
 }
 
-function chooseImportFile() {
+function chooseImportFile(file?: File) {
   if (modal.value === "import-guide") {
     if (skipImportGuide.value) {
       skipForSession = true;
@@ -1127,7 +1226,8 @@ function chooseImportFile() {
     }
     closeDialog();
   }
-  void files.chooseFile(() => fileInput.value?.click());
+  if (file) void files.readFile(file);
+  else void files.chooseFile(() => fileInput.value?.click());
 }
 
 function closeDialog() {
@@ -1188,11 +1288,11 @@ onMounted(async () => {
       >
         <Menu :size="21" />
       </button>
-      <button v-if="viewHistory.length" aria-label="Back" @click="previousView">
+      <button v-if="viewHistory.length&&!store.bpmn" aria-label="Back" @click="previousView">
         <ChevronLeft :size="20" />
       </button>
       <div class="project-heading">
-        <strong>{{ label(store.view) }}</strong>
+        <strong>{{ store.bpmn?.name??label(store.view) }}</strong>
         <span v-if="compact" class="compact-status"
           ><span class="status-dot" />
           <span
@@ -1298,10 +1398,16 @@ onMounted(async () => {
             ref="fileInput"
             class="sr-only"
             type="file"
-            accept=".xml,.archimate,.zip,.json"
+            accept=".xml,.xlsx,.qea,.qeax,.archimate,.zip,.json,.xma,.xmam,.bpmn,.bpmn2,.svg,.png"
             aria-label="Import model file"
             @change="openFile"
-          /><button @click="modal = 'examples'">
+          /><button
+            v-if="store.model.references?.length"
+            @click="modal = 'references'"
+          >
+            References ({{ store.model.references.length }})
+          </button>
+          <button @click="modal = 'examples'">
             <GalleryHorizontal v-if="compact" :size="16" />Examples
           </button>
           <button
@@ -1354,17 +1460,19 @@ onMounted(async () => {
               <Link :size="16" /><span>Connect</span>
             </button>
           </Teleport>
-          <AutoLayoutControl
+          <AutoLayoutControl :bpmn="!!store.bpmn"
             v-model:strategy="layoutStrategy"
             v-model:direction="layoutDirection"
             v-model:preserve-points="preservePoints"
             v-model:automatic-routing="layoutAutomaticRouting"
             :busy="busy"
+            :has-connections="store.bpmn ? !!processEditor?.hasConnections : store.view.connections.length > 0"
+            @reroute="store.bpmn ? processEditor?.reroute() : reroute(preservePoints)"
             @apply="layout"
           />
-          <button @click="analysis()"><Activity :size="16" />Analyze</button>
+          <button v-if="!store.bpmn" @click="analysis()"><Activity :size="16" />Analyze</button>
           <button
-            aria-label="Group selection"
+            v-if="!store.bpmn" aria-label="Group selection"
             :disabled="!store.selected.length"
             @click="
               groupName = 'New group';
@@ -1428,7 +1536,8 @@ onMounted(async () => {
         :locate="locate"
         :add="add"
         :add-note="addNote"
-        @view="modal = 'view'"
+        @view="notation='archimate';usePresentationTheme=false;modal = 'view'"
+        @inventory="navigation=false;modal=$event"
         @local="
           safely(async () => {
             localProjects = await store.listLocal();
@@ -1437,7 +1546,8 @@ onMounted(async () => {
         "
       />
 
-      <section
+      <BpmnEditor ref="processEditor" v-model:connect-mode="connectMode" v-model:modal="modal" v-model:preserve-points="preservePoints" v-if="store.bpmn" :key="store.bpmn.id" :document="store.bpmn" v-model:navigation="navigation" v-model:inspector="inspector" @links="modal='references'"/>
+      <section v-show="!store.bpmn"
         ref="canvasPane"
         tabindex="-1"
         class="canvas-pane"
@@ -1455,7 +1565,7 @@ onMounted(async () => {
               "
             >
               <PanelLeft :size="19" /><span>Model</span></button
-            ><span>{{ label(store.view) }}</span
+            ><template v-if="!compact"><button v-for="v in crumbs" class="crumb" @click="openExploredView(v.id)">{{label(v)}} ›</button></template><span>{{ label(store.view) }}</span
             ><span class="view-label">Diagram view</span>
           </div>
           <button
@@ -1467,6 +1577,7 @@ onMounted(async () => {
           >
             <ChevronLeft :size="18" /><span>Back</span>
           </button>
+          <button v-if="forwardHistory.length" aria-label="Forward" class="quiet" @click="forwardView">→</button>
           <button
             v-if="compact"
             class="add-element"
@@ -1494,6 +1605,7 @@ onMounted(async () => {
             @zoom-in="zoomIn()"
             @zoom-out="zoomOut()"
             @overview="showOverview = !showOverview"
+            @powerpoint="files.exportFormat = 'pptx'; modal = 'export'; ack = false"
             @layout="previewLayout"
           />
           <button
@@ -1600,9 +1712,7 @@ onMounted(async () => {
               notice = '';
             }
           "
-          @quick-connect="
-            (id, side) => openConnected(id, undefined, false, side)
-          "
+          @quick-connect="quickConnect"
           @selection-context-menu="
             ({ event }) =>
               openContext(
@@ -1804,7 +1914,7 @@ onMounted(async () => {
           {{ connectMode ? "Esc to cancel" : "Drag to move · Shift to select" }}
         </div>
       </section>
-      <PropertiesInspector
+      <PropertiesInspector v-if="!store.bpmn"
         v-model:preserve-points="preservePoints"
         v-model:open="inspector"
         v-model:nesting-lines="showNestingLines"
@@ -1836,8 +1946,10 @@ onMounted(async () => {
       <section
         class="dialog"
         :class="{
-          'analysis-dialog': modal === 'analysis',
-          'connect-dialog': modal === 'create-connected',
+          'import-guide': modal === 'import-guide',
+          'inventory-dialog':['inventory','folders','relations'].includes(modal),
+          'analysis-dialog': ['analysis', 'references', 'native'].includes(modal),
+          'connect-dialog': modal === 'create-connected' || modal === 'bpmn-connected',
         }"
         role="dialog"
         aria-modal="true"
@@ -2049,51 +2161,53 @@ onMounted(async () => {
             Delete view
           </button></template
         >
+        <template v-if="modal === 'rename-bpmn'">
+          <h2>Rename BPMN view</h2>
+          <label>View name<input v-model="processName" maxlength="1000" @keyup.enter="changeProcess()"/></label>
+          <button class="primary" :disabled="busy || !processName.trim()" @click="changeProcess()">Rename</button>
+        </template>
+        <template v-if="modal === 'delete-bpmn'">
+          <h2>Delete {{ processName }}?</h2>
+          <p>This removes the BPMN document, its diagrams and its links from the project. Linked ArchiMate elements and views stay in place.</p>
+          <button @click="closeDialog">Cancel</button>
+          <button class="danger" :disabled="busy" @click="changeProcess(true)">Delete view</button>
+        </template>
         <template v-if="modal === 'view'"
           ><h2>Add a view</h2>
+          <label>Notation
+            <select v-model="notation">
+              <option value="archimate">ArchiMate</option>
+              <option value="bpmn">BPMN process</option>
+            </select>
+          </label>
           <label
             >View name<input
-              v-model="viewName"
+              v-model="viewName" maxlength="1000"
               autofocus
               @keyup.enter="newView" /></label
-          ><button class="primary" @click="newView">
+          >
+          <label v-if="notation === 'archimate'" class="check-label">
+            <input type="checkbox" v-model="usePresentationTheme" />
+            Use presentation theme
+          </label>
+          <button class="primary" :disabled="busy" @click="newView">
             Create view
           </button></template
         >
+        <div v-if="modal==='bpmn-connected'" id="bpmn-connected" style="display:contents"/>
         <CreateConnected
           v-if="modal === 'create-connected' && connectedDraft"
           v-bind="connectedDraft"
           @saved="finishConnected"
           @cancel="closeDialog"
         />
-        <template v-if="modal === 'import-guide'">
-          <h2 id="import-title">Import a model</h2>
-          <h3>ArchiMate Model Exchange (.xml)</h3>
-          <p>
-            Export your model in ArchiMate Model Exchange File Format (AMEFF)
-            from Bizzdesign Horizzon, Sparx Enterprise Architect or Archi.
-          </p>
-          <p>
-            In BlueDolphin, open an Architecture view and choose
-            <strong>Download → AMEFF</strong>. The separate BlueDolphin AMEFF
-            option only works in BlueDolphin.
-          </p>
-          <h3>Archi and Limosa Atlas files</h3>
-          <p>
-            You can also open an Archi model (.archimate), an Archi archive
-            (.zip) or a Limosa Atlas export (.json).
-          </p>
-          <p>Choose a file up to 20 MB to review it before importing.</p>
-          <div class="import-actions">
-            <label class="check-label">
-              <input v-model="skipImportGuide" type="checkbox" />
-              Don’t show me next time
-            </label>
-            <button class="primary" :disabled="busy" @click="chooseImportFile">
-              Choose file…
-            </button>
-          </div>
-        </template>
+        <ImportGuide
+          v-if="modal === 'import-guide'"
+          v-model="skipImportGuide"
+          :busy="busy"
+          @choose="chooseImportFile"
+        />
+        <CatalogDialog v-if="['inventory','folders','relations'].includes(modal)" :initial="modal==='folders'?'Folders':modal==='relations'?'Relationships':'Elements'" @open="openExploredView"/>
         <FileDialogs
           @explored="openExploredView"
           :modal="modal"

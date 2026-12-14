@@ -7,6 +7,8 @@ import {
 } from "./schemas.js";
 import { absolutePosition } from "./nesting.js";
 import {
+  insertRoutePoints,
+  moveRoutePoint,
   attachmentPoint,
   connectionPath,
   absolutePins,
@@ -269,4 +271,63 @@ export function pathWithPins(path: Point[], pins: Point[]): Point[] {
   }
   if (path.length) result.push(path.at(-1)!);
   return result;
+}
+
+export function nearestRoutePoint(points: Point[], p: Point) {
+  let best = { distance: Infinity, index: 0, point: p };
+  for (let i = 0; i < points.length - 1; i++) {
+    const a = points[i],
+      b = points[i + 1],
+      dx = b.x - a.x,
+      dy = b.y - a.y,
+      l = dx * dx + dy * dy;
+    if (!l) continue;
+    const t = Math.max(
+      0,
+      Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l),
+    );
+    const point = { x: a.x + t * dx, y: a.y + t * dy },
+      distance = Math.hypot(p.x - point.x, p.y - point.y);
+    if (distance < best.distance) best = { distance, index: i, point };
+  }
+  return best;
+}
+export function editRoutePoint(
+  view: View,
+  connection: DiagramConnection,
+  event: { kind: "insert" | "point"; index: number; point: Point },
+): Routing | undefined {
+  if (event.kind === "point") {
+    const intent = routeIntent(connection);
+    return Number.isFinite(event.point.x)
+      ? moveRoutePoint(view, connection, event.index, event.point)
+      : {
+          ...intent,
+          points: intent.points.filter((_, i) => i !== event.index),
+          resolved: undefined,
+          signature: undefined,
+        };
+  }
+  const path = connectionPath(view, connection);
+  const existing = absolutePins(view, routeIntent(connection));
+  if (
+    [path[0], path.at(-1)!, ...existing].some(
+      (p) => Math.hypot(p.x - event.point.x, p.y - event.point.y) < 1,
+    )
+  )
+    return;
+  const routing = insertRoutePoints(view, connection, event.index, [
+    event.point,
+  ]);
+  // Inserting a constraint on the line must not change its geometry.
+  routing.resolved = path;
+  routing.signature = JSON.stringify([
+    attachmentPoint(view, connection, "source"),
+    attachmentPoint(view, connection, "target"),
+    routing.mode,
+    routing.style,
+    absolutePins(view, routing),
+  ]);
+  routing.status = connection.routing?.status ?? "ok";
+  return routing;
 }

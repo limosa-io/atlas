@@ -41,8 +41,20 @@ export async function chooseModelFile(
         {
           description: "Architecture models",
           accept: {
-            "application/xml": [".xml", ".archimate"],
+            "application/xml": [
+              ".xml",
+              ".archimate",
+              ".xma",
+              ".xmam",
+              ".bpmn",
+              ".bpmn2",
+            ],
+            "image/svg+xml": [".svg"],
+            "image/png": [".png"],
             "application/json": [".json"],
+            "application/octet-stream": [".qea", ".qeax"],
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
+              [".xlsx"],
             "application/zip": [".zip"],
           },
         },

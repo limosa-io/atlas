@@ -18,14 +18,12 @@ import {
   descendants,
   nestOccurrences,
 } from "../../../packages/core/src/nesting.js";
-import { editedRoute } from "../../../packages/core/src/route-editing.js";
 import {
-  absolutePins,
+  editedRoute,
+  editRoutePoint,
+} from "../../../packages/core/src/route-editing.js";
+import {
   rerouteConnection,
-  attachmentPoint,
-  connectionPath,
-  insertRoutePoints,
-  moveRoutePoint,
   routeIntent,
 } from "../../../packages/core/src/routing-geometry.js";
 import { plain } from "./snapshot";
@@ -234,43 +232,8 @@ export function useCanvasEdits(
       }
       return;
     }
-    if (event.kind === "point") {
-      const r = Number.isFinite(event.point.x)
-        ? moveRoutePoint(plain(store.view), plain(c), event.index, event.point)
-        : {
-            ...routeIntent(plain(c)),
-            points: routeIntent(plain(c)).points.filter(
-              (_, i) => i !== event.index,
-            ),
-            resolved: undefined,
-          };
-      setRouting(id, r);
-      return;
-    }
-    const view = plain(store.view),
-      connection = plain(c);
-    const path = connectionPath(view, connection);
-    const existing = absolutePins(view, routeIntent(connection));
-    if (
-      [path[0], path.at(-1)!, ...existing].some(
-        (p) => Math.hypot(p.x - event.point.x, p.y - event.point.y) < 1,
-      )
-    )
-      return;
-    const routing = insertRoutePoints(view, connection, event.index, [
-      event.point,
-    ]);
-    // Inserting a constraint on the line must not change its geometry.
-    routing.resolved = path;
-    routing.signature = JSON.stringify([
-      attachmentPoint(view, connection, "source"),
-      attachmentPoint(view, connection, "target"),
-      routing.mode,
-      routing.style,
-      absolutePins(view, routing),
-    ]);
-    routing.status = connection.routing?.status ?? "ok";
-    setRouting(id, routing);
+    const routing = editRoutePoint(plain(store.view), plain(c), event);
+    if (routing) setRouting(id, routing);
   }
   function reroute(preservePoints: boolean, id?: string) {
     if (id !== undefined) {

@@ -329,3 +329,53 @@ it("follows live revisions, preserves selection and protects unsaved edits", asy
   expect(close).toHaveBeenCalledOnce();
   expect(store.presence).toBe("");
 });
+
+it("serializes BPMN edits and history with project changes without routing ArchiMate views", async () => {
+  const { newProcess } = await import("../packages/adapters/src/bpmn.js");
+  const process = newProcess("Review orders");
+  const original = JSON.stringify(store.model.views);
+  await store.apply([{ type: "putReference", reference: process }]);
+  store.openBpmn(process.id);
+  const edit = store.apply(async (model) => {
+    const r = model.references![0];
+    await Promise.resolve();
+    return [
+      {
+        type: "putReference",
+        reference: {
+          ...r,
+          bpmnEdit: btoa(
+            atob(r.data).replace("Review orders", "Review changes"),
+          ),
+        },
+      },
+    ];
+  });
+  const undo = store.undo();
+  await Promise.all([edit, undo]);
+  expect(store.bpmn?.bpmnEdit).toBeUndefined();
+  await store.redo();
+  expect(atob(store.bpmn!.bpmnEdit!)).toContain("Review changes");
+  expect(store.bpmn?.data).toBe(process.data);
+  expect(mocks.route).not.toHaveBeenCalled();
+  expect(JSON.stringify(store.model.views)).toBe(original);
+  await vi.advanceTimersByTimeAsync(250);
+  expect(mocks.save.mock.calls.at(-1)?.[0].bpmnId).toBe(process.id);
+  await store.undo();
+  await store.undo();
+  expect(store.bpmn).toBeUndefined();
+  await store.redo();
+  expect(store.bpmn?.id).toBe(process.id);
+});
+
+it("changes the view theme without routing and supports undo and redo", async () => {
+  await store.apply([
+    { type: "setDiagramTheme", viewId: store.view.id, theme: "presentation" },
+  ]);
+  expect(store.view.diagramTheme).toBe("presentation");
+  expect(mocks.route).not.toHaveBeenCalled();
+  await store.undo();
+  expect(store.view.diagramTheme).toBeUndefined();
+  await store.redo();
+  expect(store.view.diagramTheme).toBe("presentation");
+});

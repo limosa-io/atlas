@@ -1,0 +1,28 @@
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:d="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:c="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" targetNamespace="urn:orders">
+ <process id="Process">
+  <startEvent id="Start" name=""/>
+  <userTask id="Review" name="Review order"/>
+  <exclusiveGateway id="Choice" name=""/>
+  <task id="Approve" name="Approve order"/>
+  <task id="Return" name="Request changes"/>
+  <endEvent id="End" name=""/>
+  <sequenceFlow id="ToReview" sourceRef="Start" targetRef="Review"/>
+  <sequenceFlow id="ToChoice" sourceRef="Review" targetRef="Choice"/>
+  <sequenceFlow id="ToApprove" sourceRef="Choice" targetRef="Approve"/>
+  <sequenceFlow id="ToReturn" sourceRef="Choice" targetRef="Return"/>
+  <sequenceFlow id="ToEnd" sourceRef="Approve" targetRef="End"/>
+ </process>
+ <d:BPMNDiagram id="Diagram"><d:BPMNPlane id="Plane" bpmnElement="Process">
+  <d:BPMNShape id="Start_di" bpmnElement="Start"><c:Bounds x="40" y="182" width="36" height="36"/></d:BPMNShape>
+  <d:BPMNShape id="Review_di" bpmnElement="Review"><c:Bounds x="130" y="160" width="120" height="80"/></d:BPMNShape>
+  <d:BPMNShape id="Choice_di" bpmnElement="Choice"><c:Bounds x="330" y="175" width="50" height="50"/></d:BPMNShape>
+  <d:BPMNShape id="Approve_di" bpmnElement="Approve"><c:Bounds x="480" y="172" width="120" height="80"/></d:BPMNShape>
+  <d:BPMNShape id="Return_di" bpmnElement="Return"><c:Bounds x="480" y="30" width="120" height="80"/></d:BPMNShape>
+  <d:BPMNShape id="End_di" bpmnElement="End"><c:Bounds x="680" y="194" width="36" height="36"/></d:BPMNShape>
+  <d:BPMNEdge id="ToReview_di" bpmnElement="ToReview"><di:waypoint x="76" y="200"/><di:waypoint x="130" y="200"/></d:BPMNEdge>
+  <d:BPMNEdge id="ToChoice_di" bpmnElement="ToChoice"><di:waypoint x="250" y="200"/><di:waypoint x="330" y="200"/></d:BPMNEdge>
+  <d:BPMNEdge id="ToApprove_di" bpmnElement="ToApprove"><di:waypoint x="367" y="212"/><di:waypoint x="480" y="212"/></d:BPMNEdge>
+  <d:BPMNEdge id="ToReturn_di" bpmnElement="ToReturn"><di:waypoint x="355" y="175"/><di:waypoint x="355" y="70"/><di:waypoint x="480" y="70"/></d:BPMNEdge>
+  <d:BPMNEdge id="ToEnd_di" bpmnElement="ToEnd"><di:waypoint x="600" y="212"/><di:waypoint x="680" y="212"/></d:BPMNEdge>
+ </d:BPMNPlane></d:BPMNDiagram>
+</definitions>

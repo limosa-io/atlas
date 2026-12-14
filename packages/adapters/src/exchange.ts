@@ -1,3 +1,4 @@
+import { exchangeFolders } from "./folders.js";
 import {
   EXCHANGE_NAMESPACE,
   uid,
@@ -9,6 +10,28 @@ import {
 import { absolutePosition } from "../../core/src/nesting.js";
 import { importContext } from "./import-context.js";
 import { array, labels, num, textNodes, txt } from "./xml.js";
+const blueShapes: Record<string, NonNullable<Occurrence["shape"]>> = {
+  "Wide arrow": "arrow",
+  "Thin-arrow": "arrow",
+  Arrow: "arrow",
+  Triangle: "triangle",
+  QuarterCircle: "quarter circle",
+  Roadsign: "chevron",
+  WavingFlag: "flag",
+  Square: "rounded",
+  Heart: "heart",
+  Minus: "minus",
+  Laptop: "laptop",
+  Euro: "euro",
+  Woman: "person",
+  Annotation: "callout",
+  Factory: "factory",
+  Transport: "truck",
+  Person: "person",
+  Mobile: "phone",
+  Email: "mail",
+  Message: "mail",
+};
 function exchangeStyle(style: Record<string, unknown>) {
   const result: Record<string, unknown> = {};
   for (const key of ["fillColor", "lineColor", "font", "@lineWidth"])
@@ -47,6 +70,7 @@ export function importExchange(
   root: any,
   m: Model,
   assets: Record<string, string>,
+  shapes = new Set<string>(),
 ) {
   const { common, properties } = importContext(root, "exchange");
   m.elements = array(root.elements?.element).map(common);
@@ -72,14 +96,53 @@ export function importExchange(
     const walk = (nodes: any, parentId?: string) => {
       for (const n of array(nodes)) {
         const id = n["@identifier"] ?? uid();
+        const shape = shapes.has(id) && !n["@elementRef"];
+        const style = n.style ?? {};
+        if (shape) {
+          style.rotation = num(n["@angle"]);
+          const [x, y] = String(n["@alignment"] ?? "0.5 0.5")
+            .split(" ")
+            .map(Number);
+          style.textAlign = x === 0 ? "left" : x === 1 ? "right" : "center";
+          style.verticalAlign = y === 0 ? "top" : y === 1 ? "bottom" : "middle";
+        }
+        if (shape || (shapes.size && n["@type"] === "Label")) {
+          if (style.font?.["@size"])
+            style.fontSize = num(style.font["@size"], 14);
+          const color = style.font?.color;
+          if (color)
+            style.fontColor =
+              "#" +
+              ["r", "g", "b"]
+                .map((k) =>
+                  num(color["@" + k])
+                    .toString(16)
+                    .padStart(2, "0"),
+                )
+                .join("");
+        }
         v.nodes.push({
+          shape: shape
+            ? /_(Circle|Ellipse|Oval)$/i.test(n["@nameinternal"])
+              ? "ellipse"
+              : (blueShapes[
+                  String(n["@nameinternal"]).replace(/^BD_shapes_av_/, "")
+                ] ?? "rectangle")
+            : undefined,
           id,
           elementId: n["@elementRef"],
-          kind: n["@elementRef"]
-            ? "element"
-            : n["@type"] === "Container"
-              ? "group"
-              : "note",
+          kind:
+            n.viewRef && !n["@elementRef"]
+              ? "viewReference"
+              : shapes.size && n["@type"] === "Label"
+                ? "text"
+                : shape
+                  ? "shape"
+                  : n["@elementRef"]
+                    ? "element"
+                    : n["@type"] === "Container"
+                      ? "group"
+                      : "note",
           label: txt(n.label),
           viewRef: array(n.viewRef)[0]?.["@ref"],
           parentId,
@@ -87,7 +150,7 @@ export function importExchange(
           y: num(n["@y"]) - (parentId ? absolutePosition(v, parentId).y : 0),
           width: num(n["@w"], 160),
           height: num(n["@h"], 70),
-          style: n.style ?? {},
+          style,
           raw: n,
         });
         walk(n.node, id);
@@ -141,7 +204,7 @@ export function exportExchange(m: Model) {
     "@xsi:type":
       n.kind === "element"
         ? "Element"
-        : n.kind === "group"
+        : n.kind === "group" || v.nodes.some((child) => child.parentId === n.id)
           ? "Container"
           : "Label",
     "@elementRef": n.elementId,
@@ -154,23 +217,30 @@ export function exportExchange(m: Model) {
     style: exchangeStyle(n.style),
     node: v.nodes.filter((c) => c.parentId === n.id).map((c) => node(c, v)),
   });
+  const folders = exchangeFolders(m);
   root = {
     "@xmlns": EXCHANGE_NAMESPACE,
     "@xmlns:xsi": "http://www.w3.org/2001/XMLSchema-instance",
     "@identifier": m.id,
     name: { "@xml:lang": "en", "#text": m.name },
     properties: props(m),
-    elements: { element: m.elements.map(common) },
-    relationships: {
-      relationship: m.relationships.map((r) => ({
-        ...common(r),
-        "@source": r.source,
-        "@target": r.target,
-        "@accessType": r.type === "Access" ? r.accessType : undefined,
+    elements: m.elements.length
+      ? { element: m.elements.map(common) }
+      : undefined,
+    relationships: m.relationships.length
+      ? {
+          relationship: m.relationships.map((r) => ({
+            ...common(r),
+            "@source": r.source,
+            "@target": r.target,
+            "@accessType": r.type === "Access" ? r.accessType : undefined,
 
-        "@modifier": r.type === "Influence" ? r.influenceStrength : undefined,
-      })),
-    },
+            "@modifier":
+              r.type === "Influence" ? r.influenceStrength : undefined,
+          })),
+        }
+      : undefined,
+    organizations: folders.length ? { item: folders } : undefined,
     propertyDefinitions: propNames.length
       ? {
           propertyDefinition: propNames.map((name, i) => ({
@@ -180,8 +250,6 @@ export function exportExchange(m: Model) {
           })),
         }
       : undefined,
-    organizations:
-      m.source?.format === "exchange" ? { item: m.folders } : undefined,
     views: {
       diagrams: {
         view: m.views.map((v) => ({

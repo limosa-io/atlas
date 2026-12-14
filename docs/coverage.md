@@ -83,10 +83,16 @@ see [examples](examples.md).
 
 Local-file checks cover native-picker sequencing, cancellation, denied permission,
 conversion failure, failed-write cleanup, input fallback and download behavior.
-Browser tests exercise native API doubles for import and all six export formats,
+Browser tests exercise native API doubles for import and seven export formats,
 and real file-input/download flows at desktop and mobile viewport sizes. Native
 OS dialogs and filesystem permission prompts need manual checks on actual target
 browsers; Chromium mobile emulation does not establish Safari or Firefox support.
+
+Presentation checks cover per-view styling, undo and redo without rerouting,
+conditional colors, wide and tall drawings and views far from the origin.
+Desktop and mobile Chromium tests download a .pptx and check its slide size,
+editable title and embedded PNG dimensions. These checks do not verify
+rendering in Microsoft PowerPoint.
 
 Connector routing correction (2026-12-10): shared libavoid solves now cover the
 identity/access screenshot regression, endpoint direction, shape clearance and
@@ -150,3 +156,13 @@ remains outstanding; the official Chapter 5 and Chapter 14 pages were inaccessib
 in this session. Reachability is not formal derivation. The temporary dependency
 map includes element-to-element relationships only; ordinary model data retains
 all supported endpoint kinds. See editor-feature-status.md for behavior and limits.
+
+[Vendor imports](compatibility.md) use the existing concept catalog and
+relationship diagnostics. Native stereotype, coordinate and inventory mappings
+are interpretations based on samples. The C226 relationship chapter remained
+inaccessible during this work. The pinned Exchange schemas govern XML ordering.
+
+[Native package inspection and migration](bizzdesign.md) cover sampled
+Bizzdesign XML structures, BPMN modeling and image references. These attachments
+carry no ArchiMate semantics. DMN, native writing and vendor round trips remain
+outside verified coverage.

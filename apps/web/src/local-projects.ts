@@ -7,6 +7,7 @@ export interface LocalSnapshot {
   dirty: boolean;
   conflict: boolean;
   viewId: string;
+  bpmnId?: string;
 }
 interface LocalDatabase extends DBSchema {
   projects: { key: string; value: LocalSnapshot };

@@ -1,3 +1,4 @@
+import sqliteWasm from "sql.js/dist/sql-wasm-browser.wasm?url";
 import wasm from "../../../node_modules/libavoid-js/dist/libavoid.wasm?url";
 import ELK from "elkjs/lib/elk-api.js";
 import ElkWorker from "elkjs/lib/elk-worker.min.js?worker";
@@ -13,6 +14,7 @@ self.onmessage = async ({
 }: MessageEvent<ProcessingRequest & { id: number }>) => {
   try {
     const result = await processOperation(data, {
+      sqliteWasm,
       layoutEngine: () =>
         (layoutEngine ??= new ELK({ workerFactory: () => new ElkWorker() })),
       routeLayout: async (view) => {
