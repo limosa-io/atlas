@@ -1,5 +1,11 @@
 <script setup lang="ts">
 import type { UnwrapRef } from "vue";
+import NativeSelection from "./NativeSelection.vue";
+import MigrationReview from "./MigrationReview.vue";
+import NativeExport from "./NativeExport.vue";
+import { ref } from "vue";
+const search = ref(""),
+  diagramSearch = ref("");
 import NativeDiagram from "./NativeDiagram.vue";
 import ReferenceDialog from "./ReferenceDialog.vue";
 import { download } from "./local-files";
@@ -8,6 +14,7 @@ import ModelingDiagnostics from "./ModelingDiagnostics.vue";
 import {
   label,
   layers,
+  usesProjectArchive,
   humanize,
   relationshipTypes,
   type Element,
@@ -15,6 +22,9 @@ import {
 import { useEditor } from "./store";
 import type { useModelFiles } from "./use-model-files";
 const formatNames = {
+  uml: "UML XMI",
+  visio: "Visio",
+  catalog: "Catalog",
   leanix: "SAP LeanIX",
   sparx: "Sparx Enterprise Architect XML",
   qea: "Sparx Enterprise Architect SQLite",
@@ -23,10 +33,14 @@ const formatNames = {
   archi: "Archi",
   exchange: "ArchiMate Exchange",
   json: "Editor JSON",
+  migration: "Atlas migration ZIP",
 };
 const elementTypes = Object.values(layers).flat().sort();
 const store = useEditor();
-const emit = defineEmits<{ explored: [id: string] }>();
+const emit = defineEmits<{
+  nativeSaved: [library: boolean];
+  explored: [id: string];
+}>();
 defineProps<{
   modal: string;
   busy: boolean;
@@ -41,6 +55,12 @@ defineProps<{
     :pending="files.pending"
     @attached="files.pending = undefined"
     @edit="files.editProcess"
+    @locate="
+      (id, viewId) => {
+        store.openBpmn();
+        locate(id, viewId);
+      }
+    "
   />
   <template v-if="modal === 'mapping' && files.mapping">
     <h2>Map LeanIX fact sheets</h2>
@@ -104,8 +124,10 @@ defineProps<{
       · {{ files.inventory.resources }} resources
     </p>
     <p v-if="files.inventory.unsupported.length">
-      Unsupported model types include
-      {{ files.inventory.unsupported.join(", ") }}. Their objects are omitted.
+      Custom model types include
+      {{ files.inventory.unsupported.join(", ") }}. Visible objects can be
+      imported as generic diagrams. Native write-back preserves the original
+      custom model.
     </p>
     <p>
       Embedded metamodels: {{ files.inventory.metamodels.join(", ") || "None" }}
@@ -120,12 +142,104 @@ defineProps<{
     </details>
     <template v-if="files.choices.length">
       <label
-        >ArchiMate model<select v-model="files.modelId">
+        >Primary model<select v-model="files.modelId">
           <option v-for="m in files.choices" :key="m.id" :value="m.id">
-            {{ m.name || m.type }} · {{ m.id }}
+            {{ m.name || m.type }} · {{ m.notation }} · {{ m.id }}
           </option>
         </select></label
       >
+      <details v-if="files.choices.length > 1">
+        <summary>
+          Include additional models · {{ files.additionalModels.length }}
+        </summary>
+        <input
+          aria-label="Search models"
+          type="search"
+          v-model="search"
+          placeholder="Find model or notation"
+        />
+        <div style="max-height: 180px; overflow: auto">
+          <label
+            class="check-label"
+            v-for="m in files.choices.filter(
+              (m) =>
+                m.id !== files.modelId &&
+                [m.name, m.notation, m.id]
+                  .join(' ')
+                  .toLowerCase()
+                  .includes(search.toLowerCase()),
+            )"
+            :key="m.id"
+            ><input
+              type="checkbox"
+              v-model="files.additionalModels"
+              :value="m.id"
+            />{{ m.name || m.id }} · {{ m.notation }}</label
+          >
+        </div>
+      </details>
+      <details>
+        <summary>Companion files · {{ files.companions.length }}</summary>
+        <label
+          >Attach documents<input
+            type="file"
+            multiple
+            @change="
+              files.companions = Array.from(
+                ($event.target as HTMLInputElement).files ?? [],
+              )
+            "
+        /></label>
+        <label
+          >Attach a folder<input
+            type="file"
+            multiple
+            webkitdirectory
+            @change="
+              files.companions = Array.from(
+                ($event.target as HTMLInputElement).files ?? [],
+              )
+            "
+        /></label>
+      </details>
+      <NativeSelection
+        :inventory="files.inventory"
+        :model-ids="[files.modelId, ...files.additionalModels]"
+        v-model:mappings="files.typeMappings"
+        v-model:diagrams="files.diagramIds"
+      />
+      <details>
+        <summary>
+          Choose diagrams · {{ files.diagramIds.length || "All" }}
+        </summary>
+        <label
+          >Search diagrams<input type="search" v-model="diagramSearch"
+        /></label>
+        <p>
+          Leave all unchecked to import every diagram. Atlas includes linked
+          diagrams from the chosen models, along with their full inventories of
+          objects and relationships.
+        </p>
+        <div style="max-height: 180px; overflow: auto">
+          <label
+            class="check-label"
+            v-for="d in files.inventory.diagrams.filter(
+              (d) =>
+                (d.modelId === files.modelId ||
+                  files.additionalModels.includes(d.modelId ?? '')) &&
+                (d.name || d.id)
+                  .toLowerCase()
+                  .includes(diagramSearch.toLowerCase()),
+            )"
+            :key="d.id"
+            ><input
+              type="checkbox"
+              v-model="files.diagramIds"
+              :value="d.id"
+            />{{ d.name || d.id }}</label
+          >
+        </div>
+      </details>
       <button class="primary" :disabled="busy" @click="files.previewImport">
         Preview editable import
       </button>
@@ -135,7 +249,7 @@ defineProps<{
       :inventory="files.inventory"
     />
     <p>
-      This local preview covers ArchiMate and UML records. The inventory
+      This local preview reconstructs recognized shapes and lines. The inventory
       includes source IDs, names and geometry. Keep the original file for
       recovery. Your project stays unchanged.
     </p>
@@ -171,14 +285,16 @@ defineProps<{
       · {{ files.imported.summary.views }}
       {{ files.imported.summary.views === 1 ? "view" : "views" }}
     </p>
+    <MigrationReview
+      v-if="files.imported.model.migrationReport"
+      :inventory="files.inventory"
+      :model="files.imported.model"
+      v-model="files.improvements"
+      :cloud="!!store.session.email"
+    />
     <details>
       <summary>
-        {{
-          files.imported.model.migrationMetadata &&
-          files.imported.format === "exchange"
-            ? "Atlas migration ZIP"
-            : formatNames[files.imported.format ?? "json"]
-        }}
+        {{ formatNames[files.imported.format ?? "json"] }}
         · Review views and references ({{
           files.imported.model.references?.length ?? 0
         }}
@@ -289,7 +405,13 @@ defineProps<{
     </button></template
   >
   <template v-if="modal === 'export'"
-    ><h2>{{ files.exportFormat === "pptx" ? "Export PowerPoint slide" : "Export model" }}</h2>
+    ><h2>
+      {{
+        files.exportFormat === "pptx"
+          ? "Export PowerPoint slide"
+          : "Export model"
+      }}
+    </h2>
     <template v-if="files.libraryModel"
       ><strong>{{ files.libraryModel.name }}</strong>
       <img
@@ -304,11 +426,15 @@ defineProps<{
         files.exportFormat !== 'bpmn' &&
         (files.libraryModel ||
           (!files.activeProcess &&
-            (['svg', 'png', 'pptx'].includes(files.exportFormat) ||
+            (['svg', 'png', 'pdf', 'pptx'].includes(files.exportFormat) ||
               (files.exportSelected &&
                 ['exchange', 'archi'].includes(files.exportFormat)))))
       "
-      >ArchiMate view<select v-model="files.viewIndex">
+      >{{
+        files.renderModel.views.some((v) => v.notation)
+          ? "Diagram"
+          : "ArchiMate view"
+      }}<select v-model="files.viewIndex">
         <option
           v-for="(view, i) in files.renderModel.views"
           :key="view.id"
@@ -320,45 +446,79 @@ defineProps<{
     >
     <label
       >File format<select v-model="files.exportFormat">
-        <option v-if="files.processes.length" value="bpmn">
-          BPMN 2.0 XML (.bpmn)
+        <option v-for="option in files.exportOptions" :key="option.id" :value="option.id">
+          {{ option.label }}
         </option>
-        <option value="json">Editor JSON · full fidelity</option>
-        <option value="migration">
-          Atlas migration ZIP · Exchange XML and references
-        </option>
-        <option value="exchange">ArchiMate Model Exchange XML</option>
-        <option value="archi">Archi native XML (.archimate)</option>
-        <option value="zip">Archi ZIP with retained assets</option>
-
-        <option v-if="!files.activeProcess" value="pptx">
-          PowerPoint slide · 16:9 (.pptx)
-        </option>
-        <option value="svg">
-          {{ files.activeProcess ? "Current BPMN diagram" : "ArchiMate view" }}
-          as SVG
-        </option>
-        <option value="png">
-          {{ files.activeProcess ? "Current BPMN diagram" : "ArchiMate view" }}
-          as PNG
+      </select></label
+    >
+    <NativeExport
+      v-if="files.exportFormat === 'native'"
+      :model="files.renderModel"
+      @saved="
+        files.libraryModel
+          ? emit('nativeSaved', true)
+          : emit('nativeSaved', false)
+      "
+    />
+    <p
+      v-if="
+        usesProjectArchive(files.renderModel) &&
+        ['exchange', 'archi', 'zip'].includes(files.exportFormat)
+      "
+    >
+      Only ArchiMate content will be included. Choose an Atlas migration ZIP to
+      keep all notations.
+    </p>
+    <p
+      v-if="
+        files.renderModel.source?.localKey &&
+        ['json', 'migration'].includes(files.exportFormat)
+      "
+    >
+      The original native package stays on this device. Download it separately
+      to keep a complete backup.
+    </p>
+    <p v-if="files.exportFormat === 'uml'">
+      Experimental UML XMI includes recognized UML concepts and diagram
+      geometry. Edited exports may omit unsupported behavior, profiles and
+      extensions. Keep Editor JSON for full fidelity.
+    </p>
+    <label v-if="files.exportFormat === 'dmn'"
+      >Decision document<select v-model="files.decisionId">
+        <option v-for="r in files.decisions" :key="r.id" :value="r.id">
+          {{ r.name }}
         </option>
       </select></label
     >
     <template v-if="files.exportFormat === 'pptx'">
       <div class="slide-controls">
-        <label>Slide title
-          <input v-model="files.slideTitle" maxlength="100" placeholder="No title" />
+        <label
+          >Slide title
+          <input
+            v-model="files.slideTitle"
+            maxlength="100"
+            placeholder="No title"
+          />
         </label>
-        <label>Slide theme
+        <label
+          >Slide theme
           <select v-model="files.slideTheme">
             <option value="standard">Standard</option>
             <option value="presentation">Presentation</option>
           </select>
         </label>
       </div>
-      <img class="slide-preview" alt="PowerPoint slide preview" :src="files.slidePreview" />
+      <img
+        class="slide-preview"
+        alt="PowerPoint slide preview"
+        :src="files.slidePreview"
+      />
       <p class="muted">
-        {{ files.slideTitle.trim() ? "Editable title and one high-resolution picture." : "One high-resolution picture." }}
+        {{
+          files.slideTitle.trim()
+            ? "Editable title and one high-resolution picture."
+            : "One high-resolution picture."
+        }}
         Your view stays unchanged.
       </p>
     </template>
@@ -373,12 +533,12 @@ defineProps<{
     <p
       v-if="
         (files.renderModel.references?.length ||
-          files.renderModel.migrationMetadata) &&
+          files.renderModel.migrationReport?.length) &&
         ['archi', 'exchange', 'zip'].includes(files.exportFormat)
       "
     >
       This export omits reference documents, including BPMN processes, their
-      links and migration metadata. Choose Editor JSON or an Atlas migration ZIP
+      links and the migration report. Choose Editor JSON or an Atlas migration ZIP
       to keep them.
     </p>
     <label
@@ -390,16 +550,17 @@ defineProps<{
       ><input type="checkbox" v-model="files.exportSelected" />Only this view
       and its referenced content</label
     ><template
-      v-if="
-        files.requiresExportAck &&
-        !['svg', 'png', 'json', 'bpmn', 'pptx'].includes(files.exportFormat)
-      "
+      v-if="files.requiresExportAck"
       ><h3>Compatibility report</h3>
-      <p>
+      <ul v-if="files.exportIssues.length">
+        <li v-for="(issue,i) in files.exportIssues.slice(0,8)" :key="i">{{issue.objectId}} {{issue.message}}</li>
+        <li v-if="files.exportIssues.length>8">{{files.exportIssues.length-8}} more affected objects</li>
+      </ul>
+      <p v-else>
         XML rebuilds supported content. Field definitions, saved filters,
-        template settings, detail links, images, diagram themes, presentation rules, locks,
-        collapsed state, unsupported extensions and some style details may be
-        omitted. Use Editor JSON to retain all editor data.
+        template settings, detail links, images, diagram themes, presentation
+        rules, locks, collapsed state, unsupported extensions and some style
+        details may be omitted. Use Editor JSON to retain all editor data.
       </p>
       <label class="check-label"
         ><input type="checkbox" v-model="files.ack" />I understand that this
@@ -421,12 +582,8 @@ defineProps<{
     <div class="inline-actions">
       <button
         class="primary"
-        :disabled="
-          busy ||
-          (files.requiresExportAck &&
-            !files.ack &&
-            !['svg', 'png', 'json', 'bpmn', 'pptx'].includes(files.exportFormat))
-        "
+        :disabled="busy || (files.requiresExportAck && !files.ack)"
+        v-if="files.exportFormat !== 'native'"
         @click="files.exportModel"
       >
         {{
@@ -439,7 +596,9 @@ defineProps<{
         Copy {{ files.exportFormat.toUpperCase() }} to clipboard</button
       ><button
         v-if="
-          files.renderModel.source?.xml || files.renderModel.source?.archive
+          files.renderModel.source?.xml ||
+          files.renderModel.source?.archive ||
+          files.renderModel.source?.localKey
         "
         :disabled="busy"
         @click="files.exportOriginal"
@@ -462,6 +621,35 @@ defineProps<{
       :root="files.analysisRoot"
       @saved="emit('explored', $event)"
     />
+    <details v-if="files.report.documentDependencies.length">
+      <summary>
+        Linked processes, decisions and documents ({{
+          files.report.documentDependencies.length
+        }})
+      </summary>
+      <section v-for="doc in files.report.documentDependencies" :key="doc.id">
+        <h3>{{ doc.name }} · {{ doc.format.toUpperCase() }}</h3>
+        <p>
+          {{ doc.elements.length }} linked elements ·
+          {{ doc.views.length }} linked views
+        </p>
+        <button
+          v-if="['bpmn', 'dmn'].includes(doc.format)"
+          @click="files.editProcess(doc.id, '')"
+        >
+          Open {{ doc.name }}
+        </button>
+        <div v-for="link in doc.decisions" :key="link.task">
+          <button @click="files.editProcess(doc.id, 'task:' + link.task)">
+            Task {{ link.task }}
+          </button>
+          →
+          <button @click="files.editProcess(link.document, link.decision)">
+            {{ link.name }} · {{ link.decision }}
+          </button>
+        </div>
+      </section>
+    </details>
     <ModelingDiagnostics :locate="locate" />
     <template v-if="files.report.grouping?.effects.length">
       <h3>Grouping relationship implications</h3>

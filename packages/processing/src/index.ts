@@ -1,34 +1,42 @@
+import { writers } from "./writers.js";
+import type { ExportOptions, Warning } from "../../format-sdk/src/index.js";
 import type {
   exportFile,
   exportZip,
-  importFile,
   ImportResult,
 } from "../../adapters/src/index.js";
 import { applyCommands, type Command } from "../../core/src/commands.js";
 import { layoutView, type LayoutStrategy } from "../../core/src/layout.js";
-import {
-  modelSchema,
-  analyze,
-  type Model,
-  type View,
-} from "../../core/src/model.js";
+import { analyze, type Model, type View } from "../../core/src/model.js";
 
 import type { inspectNative } from "../../adapters/src/bizzdesign.js";
 import type { ReferenceDocument } from "../../core/src/model.js";
 import type { Mapping } from "../../adapters/src/leanix.js";
 export type Review =
+  | { kind: "choice"; choices: string[] }
   | { kind: "mapping"; mapping: Mapping; rows: number }
   | { kind: "native"; inventory: ReturnType<typeof inspectNative> }
   | { kind: "reference"; reference: ReferenceDocument }
   | { kind: "model"; result: ImportResult };
+import type {
+  NativeOptions,
+  NativeReview,
+} from "../../adapters/src/native-writer.js";
 export type ProcessingRequest =
+  | { type: "nativeExport"; model: Model; options: NativeOptions }
+  | { type: "convert"; format: string; model: Model; options: ExportOptions }
+  | { type: "companion"; name: string; input: Uint8Array }
   | { type: "inventoryRead"; input: Uint8Array }
   | { type: "inventoryWrite"; rows: string[][]; excel: boolean }
   | {
       type: "review";
+      formatId?: string;
       input: Uint8Array;
       name: string;
       modelId?: string;
+      diagramIds?: string[];
+      additionalModels?: string[];
+      typeMappings?: Record<string, string>;
       mapping?: Mapping;
       connectors?: ImportResult["connectors"];
     }
@@ -61,6 +69,9 @@ export type ProcessingRequest =
   | { type: "routeCommands"; model: Model; commands: Command[] }
   | { type: "route"; model: Model };
 export interface ProcessingResults {
+  nativeExport: NativeReview;
+  convert: { data: string | Uint8Array; issues: Warning[] };
+  companion: ReferenceDocument;
   inventoryRead: Model;
   inventoryWrite: Uint8Array;
   review: Review;
@@ -91,6 +102,21 @@ export async function processOperation(
   runtime: ProcessingRuntime = {},
 ): Promise<ProcessingResults[keyof ProcessingResults]> {
   switch (request.type) {
+    case "nativeExport": {
+      let result: NativeReview | undefined;
+      await writers.write("native", request.model, {
+        native: request.options,
+        nativeReview: (r) => (result = r),
+      });
+      return result!;
+    }
+    case "convert":
+      return writers.write(request.format, request.model, request.options);
+    case "companion":
+      return (await import("../../adapters/src/companions.js")).companion(
+        request.input,
+        request.name,
+      );
     case "inventoryRead":
       return (await import("../../adapters/src/inventory.js")).readInventory(
         request.input,
@@ -100,188 +126,43 @@ export async function processOperation(
         request.rows,
         request.excel,
       );
-    case "review": {
-      const { input, name } = request;
-      const head = new TextDecoder().decode(input.subarray(0, 4096));
-      const { readReference, detect } =
-        await import("../../adapters/src/detect.js");
-      const { MAX, extract } = await import("../../adapters/src/archive.js");
-      const { encoded } = await import("../../adapters/src/xml.js");
-      const issues: string[] = [];
-      const source = { name, assets: {}, issues, xml: "" };
-      if (/<MM_Document\b/.test(head)) {
-        const { inspectNative, convertNative } =
-          await import("../../adapters/src/bizzdesign.js");
-        const inventory = inspectNative(input);
-        if (!request.modelId) return { kind: "native", inventory };
-        const model = convertNative(inventory, request.modelId, issues);
-        if (input.length > MAX)
-          issues.push(
-            "Keep the original package. It exceeds the 20 MB recovery limit.",
-          );
-        else
-          source.xml = new TextDecoder("utf-8", { ignoreBOM: true }).decode(
-            input,
-          );
-        const { finishImport } = await import("../../adapters/src/index.js");
-        const result = finishImport(model, {
-          ...source,
-          format: "bizzdesign",
-          modelId: request.modelId,
-        });
-        result.selections = inventory.models
-          .filter((x) => x.archimate)
-          .map((x) => ({ id: x.id, name: x.name || x.type }));
-        return { kind: "model", result };
-      }
-      if (input.length > MAX) throw Error("Choose a file up to 20 MB.");
-      if (head.trimStart().startsWith("{")) {
-        const model = modelSchema.parse(
-          JSON.parse(new TextDecoder().decode(input)),
-        );
-        return {
-          kind: "model",
-          result: {
-            format: "json",
-            model,
-            provenance: { name, modelId: model.id },
-            summary: {
-              elements: model.elements.length,
-              relationships: model.relationships.length,
-              views: model.views.length,
-            },
-            issues: [
-              "Editor JSON preserves presentation and routing settings.",
-            ],
-            diagnostics: [],
-          },
-        };
-      }
-      if (head.startsWith("SQLite format 3\0")) {
-        const { sparxDatabase } = await import("../../adapters/src/sparx.js");
-        const { finishImport } = await import("../../adapters/src/index.js");
-        const connectors: NonNullable<ImportResult["connectors"]> = [];
-        const model = await sparxDatabase(
-          input,
-          issues,
-          runtime.sqliteWasm,
-          connectors,
-        );
-        const result = {
-          ...finishImport(model, {
-            ...source,
-            format: "qea",
-            archive: encoded(input),
-          }),
-          connectors,
-        };
-        return {
-          kind: "model",
-          result: await mapped(result, request.connectors),
-        };
-      }
-      if (input[0] === 208 && input[1] === 207)
-        throw Error(
-          "For Access projects, export Sparx native XML or ArchiMate Exchange XML.",
-        );
-      if (input[0] === 80 && input[1] === 75) {
-        const files = extract(input);
-        if (files["xl/workbook.xml"]) {
-          const { readWorkbook, convertWorkbook } =
-            await import("../../adapters/src/leanix.js");
-          const book = readWorkbook(files);
-          if (!request.mapping)
-            return {
-              kind: "mapping",
-              mapping: book.mapping,
-              rows: book.rows.length,
-            };
-          const m = convertWorkbook(book, request.mapping, issues);
-          if (request.mapping.overview) {
-            if (!runtime.layoutEngine)
-              throw Error("Layout engine unavailable.");
-            m.views[0] = await layoutView(m.views[0], runtime.layoutEngine());
-          }
-          const { finishImport } = await import("../../adapters/src/index.js");
-          return {
-            kind: "model",
-            result: finishImport(m, {
-              ...source,
-              format: "leanix",
-              archive: encoded(input),
-            }),
-          };
-        }
-      }
-      if (
-        input[0] === 137 ||
-        (!(input[0] === 80 && input[1] === 75) &&
-          ["svg", "bpmn"].includes(detect(new TextDecoder().decode(input))))
-      )
-        return { kind: "reference", reference: readReference(input, name) };
-      const result = await processOperation({ type: "import", input }, runtime);
-      if (result.provenance) result.provenance.name = name;
-      if (result.model.source) {
-        result.model.source.name = name;
-        if (result.format === "sparx" && !result.model.source.archive)
-          result.model.source.archive = encoded(input);
-      }
-      return {
-        kind: "model",
-        result: await mapped(result, request.connectors),
-      };
-    }
-    case "migration": {
-      const { packMigration } = await import("../../adapters/src/archive.js");
-      const { xml } = await processOperation(
-        {
-          type: "export",
-          model: request.model,
-          format: "exchange",
+    case "review":
+      return (await import("./review.js")).reviewImport(
+        request,
+        runtime,
+        processOperation,
+      );
+    case "migration":
+    case "zip":
+      return (
+        await writers.write(request.type, request.model, {
           acknowledgeLoss: request.acknowledgeLoss,
+        })
+      ).data as Uint8Array;
+    case "import": {
+      const review = await processOperation(
+        {
+          type: "review",
+          input:
+            typeof request.input === "string"
+              ? new TextEncoder().encode(request.input)
+              : request.input,
+          name: "",
         },
         runtime,
       );
-      return packMigration(xml, request.model);
-    }
-    case "import": {
-      const { importFile } = await import("../../adapters/src/index.js");
-      const result = importFile(request.input);
-      if (result.model.source?.format === "exchange") {
-        const messages = runtime.importValidation ?? {
-          failurePrefix: "XSD validation: ",
-        };
-        try {
-          const { validateExchange } =
-            await import("../../adapters/src/validate.js");
-          await validateExchange(result.model.source.xml);
-          if (messages.success) result.issues.push(messages.success);
-        } catch (error) {
-          const message = messages.failurePrefix + (error as Error).message;
-          result.issues.push(message);
-          result.diagnostics?.push({ severity: "warning", message });
-        }
-      }
-      return result;
+      if (review.kind !== "model")
+        throw Error("This format requires interactive review.");
+      return review.result;
     }
     case "export": {
-      const { exportFile } = await import("../../adapters/src/index.js");
-      const result = exportFile(
-        request.model,
-        request.format,
-        request.acknowledgeLoss,
-        request.viewIds,
-      );
-      if (request.format === "exchange") {
-        const { validateExchange } =
-          await import("../../adapters/src/validate.js");
-        await validateExchange(result.xml);
-      }
-      return result;
-    }
-    case "zip": {
-      const { exportZip } = await import("../../adapters/src/index.js");
-      return exportZip(request.model, request.acknowledgeLoss);
+      const issues: string[] = [];
+      const { data } = await writers.write(request.format, request.model, {
+        acknowledgeLoss: request.acknowledgeLoss,
+        viewIds: request.viewIds,
+        diagnostics: (list) => issues.push(...list),
+      });
+      return { xml: data as string, issues };
     }
     case "analyze":
       return analyze(request.model, request.elementId, request.direction);
@@ -313,30 +194,4 @@ export async function processOperation(
     default:
       throw Error("Unknown processing operation.");
   }
-}
-
-async function mapped(result: ImportResult, edits: ImportResult["connectors"]) {
-  if (!edits || !result.connectors) return result;
-  const { mapConnectors } = await import("../../adapters/src/sparx.js");
-  const { finishImport } = await import("../../adapters/src/index.js");
-  const choices = new Map(edits.map((c) => [c.id, c]));
-  for (const c of result.connectors) {
-    const choice = choices.get(c.id);
-    if (choice) {
-      c.type = choice.type;
-      c.reversed = choice.reversed;
-    }
-  }
-  mapConnectors(result.model, result.connectors);
-  const source = result.model.source!;
-  const count = result.connectors.filter((c) => c.type).length;
-  const issues = [
-    "Mapped " +
-      count +
-      " additional connectors. Unmapped visible links remain annotations.",
-  ];
-  return {
-    ...finishImport(result.model, { ...source, issues }),
-    connectors: result.connectors,
-  };
 }

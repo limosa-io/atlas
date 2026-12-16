@@ -1,4 +1,10 @@
 <script setup lang="ts">
+import { readProject } from "../../../packages/adapters/src/project.js";
+
+import {
+  addOccurrence,
+  connectOccurrences,
+} from "../../../packages/core/src/modeling.js";
 import AtlasBrand from "../../../packages/brand/AtlasBrand.vue";
 import {
   ListChecks,
@@ -22,7 +28,7 @@ import {
 } from "../../../packages/core/src/commands.js";
 import {
   label,
-  uid,
+  emptyModel,
   layers,
   modelSchema,
   type Model,
@@ -30,9 +36,7 @@ import {
 import {
   moveSelection,
   selectionFor,
-  nextOccurrencePosition,
 } from "../../../packages/core/src/editor.js";
-import { growForText } from "../../../packages/core/src/text-sizing.js";
 import { permittedRelationships } from "../../../packages/core/src/relationships.js";
 import ArchiEdge from "../../../packages/diagram/src/ArchiEdge.vue";
 import ArchiNode from "../../../packages/diagram/src/ArchiNode.vue";
@@ -156,12 +160,10 @@ watch(relationshipOptions, (options) => {
     relationshipType.value = options[0] ?? "";
 });
 const connection = computed(() =>
-  view.value?.connections.find((c) => c.id === selected.value),
+  projection.value?.connections.get(selected.value),
 );
 const relationship = computed(() =>
-  model.value?.relationships.find(
-    (r) => r.id === connection.value?.relationshipId,
-  ),
+  projection.value?.relationships.get(connection.value?.relationshipId ?? ""),
 );
 const subject = computed(() => element.value ?? relationship.value);
 const names = computed(
@@ -247,7 +249,7 @@ function receive(
   if (typeof data.id !== "string" || !Number.isInteger(data.revision))
     throw Error("The host returned an invalid project response.");
   if (data.id === project.value && data.revision < revision.value) return;
-  const parsed = modelSchema.parse(data.model);
+  const parsed = readProject(data.model);
   if (data.id !== project.value || kind !== mode.value) {
     editing.value = browsing.value = false;
     query.value = conceptName.value = "";
@@ -271,7 +273,7 @@ function receive(
   canWrite.value = kind === "project" && data.permissions?.canWrite === true;
   needsRefresh.value = false;
   if (!parsed.views.some((v) => v.id === viewId.value))
-    viewId.value = parsed.views[0].id;
+    viewId.value = parsed.views[0]?.id??"";
   if (!canWrite.value) editing.value = false;
   selection.value = selection.value.filter((id) => visibleIds.value.has(id));
   targetNode.value = "";
@@ -356,81 +358,33 @@ function connectNodes() {
   if (!view.value || !element.value || !relationshipType.value) return;
   const target = destination.value;
   if (!target?.elementId) return;
-  const id = uid();
-  void edit([
-    {
-      type: "putRelationship",
-      relationship: {
-        id,
-        type: relationshipType.value,
-        source: element.value.id,
-        target: target.elementId,
-        labels: {},
-        documentation: {},
-        properties: {},
-      },
-    },
-    {
-      type: "putConnection",
-      viewId: view.value.id,
-      connection: {
-        id: uid(),
-        relationshipId: id,
-        source: sourceNode.value!.id,
-        target: target.id,
-        bendpoints: [],
-        style: {},
-      },
-    },
-  ]);
+  void edit(
+    connectOccurrences(
+      view.value.id,
+      relationshipType.value,
+      sourceNode.value!,
+      target,
+    ),
+  );
 }
 function addView() {
-  const id = uid();
-  void edit([
-    {
-      type: "putView",
-      view: {
-        id,
-        labels: { en: "New view" },
-        documentation: {},
-        viewpoint: "",
-        nodes: [],
-        connections: [],
-      },
-    },
-  ]).then(() => {
-    if (model.value?.views.some((v) => v.id === id)) viewId.value = id;
+  const next = emptyModel().views[0];
+  next.labels.en = "New view";
+  void edit([{ type: "putView", view: next }]).then(() => {
+    if (model.value?.views.some((v) => v.id === next.id))
+      viewId.value = next.id;
   });
 }
 async function add() {
   if (!view.value || !model.value) return;
-  const element = existing.value
-    ? projection.value?.elements.get(existing.value)
-    : {
-        id: uid(),
-        type: conceptType.value,
-        labels: { en: conceptName.value.trim() || "New " + conceptType.value },
-        documentation: {},
-        properties: {},
-      };
-  if (!element) return;
-  const junction = /Junction$/.test(element.type);
-  const node = {
-    id: uid(),
-    elementId: element.id,
-    kind: "element" as const,
-    x: 60,
-    y: 60,
-    width: junction ? 24 : 200,
-    height: junction ? 24 : 84,
-    style: {},
-  };
-  growForText({ ...model.value, elements: [element] }, node);
-  Object.assign(node, nextOccurrencePosition(view.value, node));
-  const commands: Command[] = existing.value
-    ? []
-    : [{ type: "putElement", element }];
-  commands.push({ type: "putOccurrence", viewId: view.value.id, node });
+  if (existing.value && !projection.value?.elements.has(existing.value)) return;
+  const { node, commands } = addOccurrence(
+    model.value,
+    view.value,
+    conceptType.value,
+    conceptName.value.trim() || "New " + conceptType.value,
+    existing.value || undefined,
+  );
   if (await edit(commands)) {
     conceptName.value = existing.value = "";
     select(node.id);

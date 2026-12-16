@@ -1,3 +1,4 @@
+import { languageOf } from "./languages.js";
 import {
   defaultConnectionType,
   defaultRelationship,
@@ -49,13 +50,22 @@ const common: Record<string, string[]> = {
   Implementation: ["WorkPackage", "Deliverable", "Plateau"],
   Other: ["BusinessProcess", "ApplicationComponent", "Node"],
 };
-export function quickAddChoices(model: Model, source: ModelElement) {
+export function quickAddChoices(
+  model: Model,
+  source: ModelElement,
+  family?: string,
+) {
   const type = source.type;
-  const candidates = new Set([
-    ...(common[type] ?? [defaultConnectionType(type)]),
-    ...common[layerOf(type)],
-    ...Object.values(layers).flat(),
-  ]);
+  const language = languageOf(type);
+  const candidates = new Set(
+    language.id !== "archimate"
+      ? [type, ...language.palette(family)]
+      : [
+          ...(common[type] ?? [defaultConnectionType(type)]),
+          ...common[layerOf(type)],
+          ...Object.values(layers).flat(),
+        ],
+  );
   const choices = [];
   for (const id of candidates) {
     if (isJunction(id)) continue;
@@ -89,7 +99,8 @@ export function quickAddChoices(model: Model, source: ModelElement) {
     const relationship = permitted.includes(preferred)
       ? preferred
       : defaultRelationship(type, id, permitted);
-    if (relationship) choices.push({ id, name: humanize(id), relationship });
+    if (relationship)
+      choices.push({ id, name: humanize(id.split(".").pop()!), relationship });
     if (choices.length === 3) break;
   }
   return choices;

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import {fileFilter} from "../../../packages/processing/src/manifests.js";
 import { defineAsyncComponent } from "vue";
 import { useVueFlow } from "@vue-flow/core";
 import {
@@ -42,7 +43,7 @@ import {
 } from "../../../packages/core/src/editor.js";
 import type { LayoutStrategy } from "../../../packages/core/src/layout.js";
 import type { QuickChoice } from "../../../packages/diagram/src/QuickConnectArrows.vue";
-import { createConnected } from "../../../packages/core/src/modeling.js";
+import { addOccurrence, createConnected } from "../../../packages/core/src/modeling.js";
 import { defaultElementName } from "../../../packages/core/src/connection-defaults.js";
 import AutoLayoutControl from "./AutoLayoutControl.vue";
 import type { View } from "../../../packages/core/src/model.js";
@@ -58,9 +59,14 @@ const ExampleGallery = defineAsyncComponent(
 const CreateConnected = defineAsyncComponent(
   () => import("./CreateConnected.vue"),
 );
-const processEditor=ref<InstanceType<typeof BpmnEditor>>();
-const BpmnEditor=defineAsyncComponent(()=>import("./BpmnEditor.vue"));
-const CatalogDialog=defineAsyncComponent(()=>import("./CatalogDialog.vue"));
+import {
+  languages,
+  extraTypes,
+} from "../../../packages/core/src/languages.js";
+const family = ref("");
+const processEditor = ref<InstanceType<typeof DocumentEditor>>();
+const DocumentEditor = defineAsyncComponent(() => import("./DocumentEditor.vue"));
+const CatalogDialog = defineAsyncComponent(() => import("./CatalogDialog.vue"));
 import ImportGuide from "./ImportGuide.vue";
 const FileDialogs = defineAsyncComponent(() => import("./FileDialogs.vue"));
 import ModelNavigator from "./ModelNavigator.vue";
@@ -80,6 +86,7 @@ import { useClipboard } from "./use-clipboard";
 import { useConnections } from "./use-connections";
 import { useDiagramRendering } from "./use-diagram-rendering";
 import { useEditorKeyboard } from "./use-editor-keyboard";
+import { useViewHistory } from "./use-view-history";
 import { useModelFiles } from "./use-model-files";
 import { useNesting } from "./use-nesting";
 import { storeToRefs } from "pinia";
@@ -112,9 +119,6 @@ const navigator = ref<InstanceType<typeof ModelNavigator>>();
 const showOverview = ref(false);
 const layoutPreview = ref<View>(),
   layoutBaseline = ref("");
-const viewHistory = ref<string[]>([]),forwardHistory=ref<string[]>([]);
-let traveling=false;
-const crumbs=computed(()=>viewHistory.value.slice(-3).map(id=>store.model.views.find(v=>v.id===id)).filter((v):v is View=>!!v));
 const snapToGrid = ref(true);
 const portEditing = ref(false);
 const showNestingLines = ref(false),
@@ -124,8 +128,8 @@ const paletteDragging = ref(false);
 const canvasPane = ref<HTMLElement>();
 const location = window.location;
 const store = useEditor();
-watch(()=>store.model.id,()=>{viewHistory.value=[];forwardHistory.value=[];traveling=true;nextTick(()=>traveling=false)});
-
+const { viewHistory, forwardHistory, crumbs, previousView, forwardView } =
+  useViewHistory(store, openExploredView);
 const compactScreen = window.matchMedia("(max-width: 1100px)");
 const compact = ref(compactScreen.matches);
 const projectMenu = ref<HTMLElement>();
@@ -305,13 +309,14 @@ const workspace = reactive(useWorkspace(store, modal, safely));
 const { cloudDialog, openCloud } = workspace;
 // Keep geometry scans off Vue's deep proxy graph; one snapshot per model revision.
 const relationshipLabelPreview = ref<{ id: string; value: string }>();
+const snapshot = computed(() => plain(store.model));
 const renderModel = computed(() => {
-  const model = plain(store.model);
-  const draft = relationshipLabelPreview.value;
-  const relationship =
-    draft && model.relationships.find((r) => r.id === draft.id);
-  if (relationship && draft) relationship.labels.en = draft.value;
-  return model;
+  const model = snapshot.value, draft = relationshipLabelPreview.value;
+  if (!draft) return model;
+  const relationships = model.relationships.map(r =>
+    r.id === draft.id ? { ...r, labels: { ...r.labels, en: draft.value } } : r,
+  );
+  return { ...model, relationships };
 });
 const renderView = computed(() =>
   renderModel.value.views.find((v) => v.id === store.view.id)!,
@@ -503,7 +508,9 @@ function openContext(
     });
     item("fit", "Fit view", () => fitView({ padding: 0.2 }));
   } else if (target.kind === "bpmn") {
-    const process = store.model.references?.find(r => r.format === "bpmn" && r.id === target.id);
+    const process = store.model.references?.find(
+      (r) => ["bpmn", "dmn"].includes(r.format) && r.id === target.id,
+    );
     if (!process) return;
     const open = () => {
       store.openBpmn(process.id);
@@ -674,7 +681,9 @@ function chooseContext(action: MenuAction) {
     (target.kind === "element" &&
       store.model.elements.some((e) => e.id === target.id)) ||
     (target.kind === "bpmn" &&
-      store.model.references?.some(r=>r.format==="bpmn" && r.id===target.id)) ||
+      store.model.references?.some(
+        (r) => ["bpmn", "dmn"].includes(r.format) && r.id === target.id,
+      )) ||
     (target.kind === "view" &&
       store.model.views.some((v) => v.id === target.id));
   closeContext(true);
@@ -719,50 +728,14 @@ function add(
       ? placement.value.point
       : undefined;
   placement.value = undefined;
-  const id = elementId ?? uid();
-  const count = store.view.nodes.length;
-  let x = 80,
-    y = 80;
-  for (let i = 0; i < 10000; i++) {
-    x = 80 + (i % 3) * 240;
-    y = 80 + Math.floor(i / 3) * 130;
-    if (
-      !store.view.nodes.some(
-        (n) =>
-          !n.parentId &&
-          x < n.x + n.width + 20 &&
-          x + 220 > n.x &&
-          y < n.y + n.height + 20 &&
-          y + 104 > n.y,
-      )
-    )
-      break;
-  }
-  if (position) {
-    x = Math.round((position.x - 100) / 10) * 10;
-    y = Math.round((position.y - 42) / 10) * 10;
-  }
-  const element = {
-    id,
-    type,
-    labels: { en: `New ${humanize(type).toLowerCase()}` },
-    documentation: {},
-    properties: {},
-  };
-  const node: Occurrence = {
-    id: uid(),
-    kind: "element",
-    elementId: id,
-    x,
-    y,
-    width: /Junction$/.test(type) ? 24 : type === "Grouping" ? 500 : 200,
-    height: /Junction$/.test(type) ? 24 : type === "Grouping" ? 300 : 84,
-    style: {},
-  };
-  const commands: Command[] = elementId
-    ? []
-    : [{ type: "putElement", element }];
-  commands.push({ type: "putOccurrence", viewId: store.view.id, node });
+  const point = position
+    ? { x: Math.round((position.x - 100) / 10) * 10, y: Math.round((position.y - 42) / 10) * 10 }
+    : type === "UML.Lifeline"
+      ? { x: 60 + store.view.nodes.length * 240, y: 60 }
+      : undefined;
+  const { node, commands } = addOccurrence(
+    store.model, store.view, type, defaultElementName(type), elementId, point,
+  );
   const parent = position
     ? store.view.nodes
         .filter(
@@ -890,7 +863,11 @@ function dropElement(event: DragEvent) {
         )
       )
         return;
-    } else if (!Object.values(layers).flat().includes(payload.type)) return;
+    } else if (
+      !extraTypes.has(payload.type) &&
+      !Object.values(layers).flat().includes(payload.type)
+    )
+      return;
     add(
       payload.type,
       payload.elementId,
@@ -1039,12 +1016,6 @@ function openViewReference(id: string) {
   const target=n?.viewRef??store.model.elements.find(e=>e.id===n?.elementId)?.detailViewId;
   if(target&&store.model.views.some(v=>v.id===target))void openExploredView(target);
 }
-watch(
-  () => store.view.id,
-  (id, old) => {
-    if (!traveling&&old && id !== old){viewHistory.value.push(old);forwardHistory.value=[];}
-  },
-);
 const overviewBounds = computed(() => {
   const points = store.view.nodes.map((n) => ({
     ...absolutePosition(store.view, n.id),
@@ -1071,17 +1042,6 @@ function toggleLegend(value: string) {
     },
   ]);
 }
-function travel(from:string[],to:string[]){
- while(from.length){
- const id=from.pop()!;
- if(!store.model.views.some(v=>v.id===id))continue;
- to.push(store.view.id);traveling=true;
- void openExploredView(id).finally(()=>traveling=false);
- break;
- }
-}
-function previousView(){travel(viewHistory.value,forwardHistory.value)}
-function forwardView(){travel(forwardHistory.value,viewHistory.value)}
 function locate(id: string, viewId?: string) {
   for (const v of store.model.views.filter((v) => !viewId || v.id === viewId)) {
     if (v.id === id) {
@@ -1094,7 +1054,7 @@ function locate(id: string, viewId?: string) {
     if (c) {
       store.viewId = v.id;
       modal.value = "";
-      inspector.value = true;
+      inspector.value = !compact.value;
       void nextTick(() => locateOccurrence(c.id, "connection"));
       return;
     }
@@ -1109,7 +1069,9 @@ function locate(id: string, viewId?: string) {
   notice.value = "This object has no visual occurrence in a view.";
 }
 async function changeProcess(remove = false) {
-  const process = store.model.references?.find(r=>r.format==="bpmn" && r.id===processTarget.value);
+  const process = store.model.references?.find(
+    (r) => ["bpmn", "dmn"].includes(r.format) && r.id === processTarget.value,
+  );
   if (!process || busy.value || (!remove && !processName.value.trim())) return;
   busy.value = true;
   await safely(async () => {
@@ -1128,13 +1090,19 @@ watch(()=>store.bpmn?.id,()=>{
   closeContext();
 });
 async function newView() {
-  if(busy.value)return;
-  if(notation.value==="bpmn"){
-    busy.value=true;
-    await safely(async()=>{
-      const {newProcess}=await import("../../../packages/adapters/src/bpmn.js");
-      const reference=newProcess(viewName.value.trim()||"New process");
-      await store.apply([{type:"putReference",reference}]);
+  if (busy.value) return;
+  if (["bpmn", "dmn"].includes(notation.value)) {
+    busy.value = true;
+    await safely(async () => {
+      const { newProcess } =
+        await import("../../../packages/adapters/src/bpmn.js");
+      const reference =
+        notation.value === "dmn"
+          ? (await import("../../../packages/adapters/src/dmn.js")).newDecision(
+              viewName.value.trim() || "New decision",
+            )
+          : newProcess(viewName.value.trim() || "New process");
+      await store.apply([{ type: "putReference", reference }]);
       store.openBpmn(reference.id);
       modal.value=viewName.value="";
     });
@@ -1143,7 +1111,12 @@ async function newView() {
   }
   store.openBpmn();
   const v = emptyModel().views[0];
-  v.labels.en = viewName.value.trim() || "New view";
+  if (notation.value === "uml" || notation.value === "generic") {
+    v.notation = notation.value;
+    v.family = family.value || languages[notation.value].families[0];
+    tab.value = "palette";
+  }
+  v.labels.en = viewName.value.trim() || v.family || "New view";
   if (usePresentationTheme.value) v.diagramTheme = "presentation";
   await apply([{ type: "putView", view: v }]);
   store.viewId = v.id;
@@ -1398,7 +1371,7 @@ onMounted(async () => {
             ref="fileInput"
             class="sr-only"
             type="file"
-            accept=".xml,.xlsx,.qea,.qeax,.archimate,.zip,.json,.xma,.xmam,.bpmn,.bpmn2,.svg,.png"
+            :accept="fileFilter"
             aria-label="Import model file"
             @change="openFile"
           /><button
@@ -1442,7 +1415,10 @@ onMounted(async () => {
             </button>
           </div>
         </Teleport>
-        <div class="toolbar-group canvas-tools">
+        <div
+          v-if="store.bpmn?.format !== 'dmn' || !store.bpmnPage"
+          class="toolbar-group canvas-tools"
+        >
           <Teleport defer to="#compact-bar" :disabled="!compact">
             <button
               class="connect-toggle"
@@ -1546,8 +1522,20 @@ onMounted(async () => {
         "
       />
 
-      <BpmnEditor ref="processEditor" v-model:connect-mode="connectMode" v-model:modal="modal" v-model:preserve-points="preservePoints" v-if="store.bpmn" :key="store.bpmn.id" :document="store.bpmn" v-model:navigation="navigation" v-model:inspector="inspector" @links="modal='references'"/>
-      <section v-show="!store.bpmn"
+      <DocumentEditor
+        ref="processEditor"
+        v-model:connect-mode="connectMode"
+        v-model:modal="modal"
+        v-model:preserve-points="preservePoints"
+        v-if="store.bpmn" v-model:snap-to-grid="snapToGrid"
+        :key="store.bpmn.id"
+        :document="store.bpmn"
+        v-model:navigation="navigation"
+        v-model:inspector="inspector"
+        @links="modal = 'references'"
+      />
+      <section
+        v-show="!store.bpmn"
         ref="canvasPane"
         tabindex="-1"
         class="canvas-pane"
@@ -2154,7 +2142,7 @@ onMounted(async () => {
             class="danger"
             @click="
               apply([{ type: 'deleteView', id: store.view.id }]);
-              store.viewId = store.model.views[0].id;
+              store.viewId = store.model.views[0]?.id ?? '';
               modal = '';
             "
           >
@@ -2162,22 +2150,37 @@ onMounted(async () => {
           </button></template
         >
         <template v-if="modal === 'rename-bpmn'">
-          <h2>Rename BPMN view</h2>
+          <h2>Rename {{store.model.references?.find(r=>r.id===processTarget)?.format.toUpperCase()}} view</h2>
           <label>View name<input v-model="processName" maxlength="1000" @keyup.enter="changeProcess()"/></label>
           <button class="primary" :disabled="busy || !processName.trim()" @click="changeProcess()">Rename</button>
         </template>
         <template v-if="modal === 'delete-bpmn'">
           <h2>Delete {{ processName }}?</h2>
-          <p>This removes the BPMN document, its diagrams and its links from the project. Linked ArchiMate elements and views stay in place.</p>
+          <p>This removes the document, its diagrams and its links from the project. Linked elements and views stay in place.</p>
           <button @click="closeDialog">Cancel</button>
           <button class="danger" :disabled="busy" @click="changeProcess(true)">Delete view</button>
         </template>
         <template v-if="modal === 'view'"
           ><h2>Add a view</h2>
-          <label>Notation
-            <select v-model="notation">
+          <label
+            >Notation
+            <select v-model="notation" @change="family = ''">
               <option value="archimate">ArchiMate</option>
               <option value="bpmn">BPMN process</option>
+              <option value="dmn">DMN decision</option>
+              <option value="uml">UML</option>
+              <option value="generic">Generic diagram</option>
+            </select>
+          </label>
+          <label v-if="notation === 'uml' || notation === 'generic'"
+            >Diagram type
+            <select
+              :value="family || languages[notation].families[0]"
+              @change="family = ($event.target as HTMLSelectElement).value"
+            >
+              <option v-for="name in languages[notation].families" :key="name">
+                {{ name }}
+              </option>
             </select>
           </label>
           <label
@@ -2209,6 +2212,7 @@ onMounted(async () => {
         />
         <CatalogDialog v-if="['inventory','folders','relations'].includes(modal)" :initial="modal==='folders'?'Folders':modal==='relations'?'Relationships':'Elements'" @open="openExploredView"/>
         <FileDialogs
+          @native-saved="modal = $event ? 'cloud' : ''"
           @explored="openExploredView"
           :modal="modal"
           :busy="busy"

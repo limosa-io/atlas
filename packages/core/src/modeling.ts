@@ -1,6 +1,8 @@
+import { languageOf } from "./languages.js";
 import { applyCommands, type Command } from "./commands.js";
 import { absolutePosition } from "./nesting.js";
-import { growForText } from "./text-sizing.js";
+import { fitNodeText } from "./text-sizing.js";
+import { nextOccurrencePosition } from "./editor.js";
 import { permittedRelationships } from "./relationships.js";
 import { uid, type Model, type Point, type View, type Port } from "./model.js";
 
@@ -59,6 +61,81 @@ export function connectedPosition(
   return { x: node.x, y: node.y };
 }
 
+/** Prepare the semantic element and its occurrence as one undoable edit. */
+export function addOccurrence(
+  model: Model,
+  view: View,
+  type: string,
+  name: string,
+  elementId?: string,
+  position?: Point,
+) {
+  const element = elementId
+    ? model.elements.find((e) => e.id === elementId)
+    : {
+        id: uid(),
+        type,
+        labels: { en: name },
+        documentation: {},
+        properties: {},
+      };
+  if (!element) throw Error("The selected element no longer exists.");
+  const node = {
+    id: uid(),
+    kind: "element" as const,
+    elementId: element.id,
+    x: 0,
+    y: 0,
+    ...languageOf(element.type).dimensions(element.type),
+    style: {},
+  };
+  fitNodeText(node, element);
+  Object.assign(node, position ?? nextOccurrencePosition(view, node));
+  const commands: Command[] = [];
+  if (!elementId) commands.push({ type: "putElement", element });
+  commands.push({ type: "putOccurrence", viewId: view.id, node });
+  return { node, element, commands };
+}
+
+/** A model relationship and its diagram occurrence must share one identifier. */
+export function connectOccurrences(
+  viewId: string,
+  type: string,
+  source: View["nodes"][number],
+  target: View["nodes"][number],
+  connection?: View["connections"][number],
+): Command[] {
+  if (!source.elementId || !target.elementId)
+    throw Error("Choose two model elements.");
+  const id = connection?.relationshipId ?? uid();
+  return [
+    {
+      type: "putRelationship",
+      relationship: {
+        id,
+        type,
+        source: source.elementId,
+        target: target.elementId,
+        labels: {},
+        documentation: {},
+        properties: {},
+      },
+    },
+    {
+      type: "putConnection",
+      viewId,
+      connection: connection ?? {
+        id: uid(),
+        relationshipId: id,
+        source: source.id,
+        target: target.id,
+        bendpoints: [],
+        style: {},
+      },
+    },
+  ];
+}
+
 /** A single semantic edit, shared by browser and programmatic callers. */
 export function createConnected(
   model: Model,
@@ -78,20 +155,18 @@ export function createConnected(
   const source = view?.nodes.find((n) => n.id === request.sourceOccurrence);
   if (!view || !source?.elementId)
     throw Error("Choose a model element in the current view.");
-  const existing =
-    request.targetId && model.elements.find((e) => e.id === request.targetId);
-  if (request.targetId && !existing)
-    throw Error("The selected element no longer exists.");
-  if (!existing && (!request.targetType || !request.name?.trim()))
+  if (!request.targetId && (!request.targetType || !request.name?.trim()))
     throw Error("Choose a type and enter a name.");
-  const element = existing || {
-    id: uid(),
-    type: request.targetType!,
-    labels: { en: request.name!.trim() },
-    documentation: {},
-    properties: {},
-  };
-  const candidate = existing
+  const origin = absolutePosition(view, source.id);
+  const { node, element, commands } = addOccurrence(
+    model,
+    view,
+    request.targetType ?? "",
+    request.name?.trim() ?? "",
+    request.targetId,
+    request.position ?? { x: origin.x + source.width + 100, y: origin.y },
+  );
+  const candidate = request.targetId
     ? model
     : { ...model, elements: [...model.elements, element] };
   const [a, b] = request.reverse
@@ -101,18 +176,6 @@ export function createConnected(
     !permittedRelationships(candidate, a, b).includes(request.relationshipType)
   )
     throw Error("This relationship is not permitted for these elements.");
-  const origin = absolutePosition(view, source.id);
-  const node = {
-    id: uid(),
-    kind: "element" as const,
-    elementId: element.id,
-    x: origin.x + source.width + 100,
-    y: origin.y,
-    width: /Junction$/.test(element.type) ? 24 : 200,
-    height: /Junction$/.test(element.type) ? 24 : 84,
-    style: {},
-  };
-  growForText(candidate, node);
   const side = request.placementSide;
   if (side) {
     const obstacles = view.nodes.map((n) => ({
@@ -123,38 +186,19 @@ export function createConnected(
       node,
       connectedPosition({ ...source, ...origin }, node, side, obstacles),
     );
-  } else if (request.position) Object.assign(node, request.position);
-  const relationship = {
-    id: uid(),
-    type: request.relationshipType,
-    source: a,
-    target: b,
-    labels: {},
-    documentation: {},
-    properties: {},
-  };
-  const commands: Command[] = [
-    ...(!existing ? [{ type: "putElement" as const, element }] : []),
-    { type: "putOccurrence", viewId: view.id, node },
-    { type: "putRelationship", relationship },
-    {
-      type: "putConnection",
-      viewId: view.id,
-      connection: {
-        id: uid(),
-        source: request.reverse ? node.id : source.id,
-        target: request.reverse ? source.id : node.id,
-        relationshipId: relationship.id,
-        ...(side
-          ? {
-              routing: directionalRouting(side, request.reverse),
-            }
-          : {}),
-        bendpoints: [],
-        style: {},
-      },
-    },
-  ];
+  }
+  const [from, to] = request.reverse ? [node, source] : [source, node];
+  commands.push(
+    ...connectOccurrences(view.id, request.relationshipType, from, to, {
+      id: uid(),
+      relationshipId: uid(),
+      source: from.id,
+      target: to.id,
+      bendpoints: [],
+      style: {},
+      ...(side ? { routing: directionalRouting(side, request.reverse) } : {}),
+    }),
+  );
   applyCommands(model, commands);
   return { commands, occurrenceId: node.id };
 }

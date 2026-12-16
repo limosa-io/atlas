@@ -67,7 +67,6 @@ test("migration downloads include PNG bytes and view links", async ({
   await projectAction(page, "Export");
   await expect(dialog).toContainText("omits reference documents");
   await dialog.getByLabel("File format").selectOption("migration");
-  await dialog.getByRole("checkbox").check();
   const downloading = page.waitForEvent("download");
   await dialog.getByText("Download export").click();
   const zip = await downloading;
@@ -76,8 +75,8 @@ test("migration downloads include PNG bytes and view links", async ({
   await dialog.getByText("Open imported model").click();
   await expect(dialog).toHaveCount(0);
   await expect
-    .poll(async () => (await savedModel(page))?.source?.archive?.length)
-    .toBeGreaterThan(0);
+    .poll(async () => (await savedModel(page))?.projectVersion)
+    .toBe(3);
   const m = await savedModel(page);
   expect(m?.references?.[0]).toMatchObject({
     data: buffer.toString("base64"),

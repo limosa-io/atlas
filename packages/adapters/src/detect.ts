@@ -1,3 +1,4 @@
+import {structure} from "./structured.js";
 import { SaxesParser } from "saxes";
 import {
   EXCHANGE_NAMESPACE,
@@ -13,7 +14,9 @@ export function detect(xml: string, shapes = new Set<string>()) {
       "XML declarations with external entities or document types are not supported.",
     );
   const parser = new SaxesParser({ xmlns: true });
-  let bareArchi = false;
+  let bareArchi = false,
+    decision = false,
+    xmi = false;
   let kind = "",
     depth = 0,
     diagram = false,
@@ -33,6 +36,14 @@ export function detect(xml: string, shapes = new Set<string>()) {
       )
     )
       shapes.add(tag.attributes.identifier?.value);
+    if (
+      xmi &&
+      depth === 2 &&
+      ["Model", "Package", "Profile"].includes(tag.local) &&
+      /uml/i.test(tag.uri)
+    )
+      kind = "uml";
+    if (tag.local === "decision" && tag.uri.includes("/DMN/")) decision = true;
     if (depth === 1) {
       if (tag.local === "Package") kind = "sparx";
 
@@ -51,13 +62,23 @@ export function detect(xml: string, shapes = new Set<string>()) {
         kind = "archi";
         bareArchi = !uri;
       }
+      xmi = local === "XMI" && /XMI/i.test(uri);
+      if (["Model", "Package", "Profile"].includes(local) && /uml/i.test(uri))
+        kind = "uml";
       if (local === "svg" && uri === "http://www.w3.org/2000/svg") kind = "svg";
       if (
         local === "definitions" &&
         uri === "http://www.omg.org/spec/BPMN/20100524/MODEL"
       )
         kind = "bpmn";
-      if (local === "definitions" && uri.includes("/DMN/")) kind = "dmn";
+      if (
+        local === "definitions" &&
+        [
+          "https://www.omg.org/spec/DMN/20191111/MODEL/",
+          "http://www.omg.org/spec/DMN/20180521/MODEL/",
+        ].includes(uri)
+      )
+        kind = "dmn";
     }
     if (
       depth === 2 &&
@@ -87,10 +108,7 @@ export function detect(xml: string, shapes = new Set<string>()) {
   } catch {
     throw Error("The XML is malformed. Check the original file and try again.");
   }
-  if (kind === "dmn")
-    throw Error(
-      "DMN viewing is unavailable. Export the decision diagram as SVG or PNG.",
-    );
+  if (kind === "dmn" && !decision) throw Error("DMN file has no decisions.");
   if (kind === "bpmn" && !diagram)
     throw Error(
       "This BPMN file has no diagram. Include BPMN diagram interchange (DI) when exporting.",
@@ -122,14 +140,19 @@ export function readReference(
     format = "png";
   } else
     format = detect(new TextDecoder("utf8", { fatal: true }).decode(input));
-  if (format !== "bpmn" && format !== "svg" && format !== "png")
+  if (
+    format !== "dmn" &&
+    format !== "bpmn" &&
+    format !== "svg" &&
+    format !== "png"
+  )
     throw Error("Expected BPMN, SVG or PNG.");
-  return {
+  return structure({
     id: uid(),
     name,
     format,
     data: encoded(input),
     elementIds: [],
     viewIds: [],
-  };
+  });
 }

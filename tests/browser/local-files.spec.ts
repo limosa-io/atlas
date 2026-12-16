@@ -54,7 +54,17 @@ test("native import and every export format, cancellation and write failure", as
   await projectAction(page, "Import");
   await page.getByRole("button", { name: "Choose file…" }).click();
   await page.getByRole("button", { name: "Open imported model" }).click();
-  for (const format of ["json", "exchange", "archi", "zip", "svg", "png", "pptx"]) {
+  for (const format of [
+    "json",
+    "exchange",
+    "archi",
+    "zip",
+    "svg",
+    "png",
+    "pptx",
+    "pdf",
+    "html",
+  ]) {
     await projectAction(page, "Export");
     await page.getByLabel("File format").selectOption(format);
     if (format === "json")
@@ -68,8 +78,10 @@ test("native import and every export format, cancellation and write failure", as
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   const writes = await page.evaluate(() => (window as any).fileTest.writes);
-  expect(writes).toHaveLength(7);
+  expect(writes).toHaveLength(9);
   expect(writes[6].name).toMatch(/\.pptx$/);
+  expect(writes[7].text).toMatch(/^%PDF-/);
+  expect(writes[8].text).toContain("<!doctype html>");
   expect(JSON.parse(writes[0].text).id).toBe(model.id);
   expect(writes.every((w: { size: number }) => w.size > 0)).toBe(true);
   await projectAction(page, "Export");
@@ -92,7 +104,7 @@ test("native import and every export format, cancellation and write failure", as
   ).toBeEnabled();
   expect(
     await page.evaluate(() => (window as any).fileTest.writes.length),
-  ).toBe(7);
+  ).toBe(9);
 });
 
 test("unsupported browsers use file input and real downloads", async ({
@@ -140,13 +152,15 @@ test("import guidance can be skipped across reloads only after continuing", asyn
   for (const [name, extensions] of [
     ["ArchiMate Model Exchange", ".xml"],
     ["Archi", ".archimate .zip"],
-    ["Bizzdesign Enterprise Studio", ".xma .xmam"],
+    ["Bizzdesign Enterprise Studio", ".xma .xmam .bk1 .autosave"],
     ["BlueDolphin", ".xml .zip"],
     ["Sparx Enterprise Architect", ".xml .qea .qeax"],
     ["SAP LeanIX", ".xlsx"],
     ["Limosa Atlas", ".json"],
     ["BPMN 2.0", ".bpmn .bpmn2 .xml"],
-    ["Reference images", ".svg .png"],
+    ["DMN 1.3", ".dmn .xml"],
+    ["UML", ".xmi .uml"],
+    ["Reference images", ".svg .png .jpg"],
   ]) {
     const row = formats
       .getByRole("rowheader", { name: new RegExp("^" + name + "\\b") })
@@ -185,4 +199,62 @@ test("drop a file in the import guide to review it", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Open imported model" }),
   ).toBeVisible();
+});
+
+test("ignores unversioned local designs without rewriting them", async ({
+  page,
+}) => {
+  await page.addInitScript(async () => {
+    const opening = indexedDB.open("archimate-ai", 1);
+    opening.onupgradeneeded = () => {
+      const db = opening.result;
+      const projects = db.createObjectStore("projects");
+      const recovery = db.createObjectStore("recovery");
+      const record = {
+        model: {
+          id: "legacy",
+          name: "Legacy project",
+          languageVersion: "3.2",
+          views: [
+            {
+              id: "old",
+              labels: { en: "Original view" },
+              nodes: [],
+              connections: [],
+            },
+          ],
+          elements: [],
+          relationships: [],
+        },
+        viewId: "old",
+        dirty: false,
+        cloud: null,
+        conflict: false,
+      };
+      projects.put(record, "legacy");
+      recovery.put(record, "active");
+    };
+    opening.onsuccess = () => opening.result.close();
+  });
+  await page.goto("/");
+  await expect(page.locator(".archi-node")).toHaveCount(9);
+  await expect(page.getByText("Original view", { exact: true })).toHaveCount(0);
+  const version = () =>
+    page.evaluate(
+      () =>
+        new Promise<number>((resolve) => {
+          const db = indexedDB.open("archimate-ai");
+          db.onsuccess = () => {
+            const record = db.result
+              .transaction("projects")
+              .objectStore("projects")
+              .get("legacy");
+            record.onsuccess = () => {
+              resolve(record.result.model.projectVersion ?? 1);
+              db.result.close();
+            };
+          };
+        }),
+    );
+  expect(await version()).toBe(1);
 });

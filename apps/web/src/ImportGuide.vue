@@ -6,38 +6,7 @@ const skip = defineModel<boolean>({ required: true });
 const props = defineProps<{ busy: boolean }>();
 const emit = defineEmits<{ choose: [file?: File] }>();
 const hovering = ref(false);
-const formats = [
-  [
-    "ArchiMate Model Exchange",
-    "AMEFF from Archi, Bizzdesign Horizzon or Sparx",
-    ".xml",
-  ],
-  ["Archi", "Native model or archive", ".archimate .zip"],
-  [
-    "Bizzdesign Enterprise Studio",
-    "Select an ArchiMate model from the package.",
-    ".xma .xmam",
-  ],
-  [
-    "BlueDolphin",
-    "In an Architecture view, choose Download → AMEFF.",
-    ".xml .zip",
-  ],
-  [
-    "Sparx Enterprise Architect",
-    "Native package XML or experimental SQLite project",
-    ".xml .qea .qeax",
-  ],
-  ["SAP LeanIX", "Experimental inventory import with field mapping", ".xlsx"],
-  ["Limosa Atlas", "Editor JSON export", ".json"],
-  ["BPMN 2.0", "Editable process with diagram layout", ".bpmn .bpmn2 .xml"],
-  [
-    "Reference images",
-    "Attach to the current project for viewing only.",
-    ".svg .png",
-  ],
-];
-
+import {importGuide as formats} from "../../../packages/processing/src/manifests.js";
 function drop(event: DragEvent) {
   hovering.value = false;
   const file = event.dataTransfer?.files[0];
@@ -63,6 +32,9 @@ function drop(event: DragEvent) {
       Choose file…
     </button>
   </div>
+  <button :disabled="busy" @click="emit('choose')">
+    Migrate from BizzDesign
+  </button>
   <table aria-label="Supported imports">
     <thead>
       <tr>
@@ -83,7 +55,7 @@ function drop(event: DragEvent) {
   </table>
   <p class="limits">
     Files up to <strong>20 MB</strong>. Bizzdesign packages can be up to
-    <strong>128 MB</strong>. Keep the original if it exceeds 20 MB.
+    <strong>128 MB</strong>. Sources over 20 MB stay on this device.
   </p>
   <label class="check-label">
     <input v-model="skip" type="checkbox" />

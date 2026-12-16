@@ -1,3 +1,4 @@
+import {currentData} from "../../packages/adapters/src/structured.js";
 import type { Page } from "@playwright/test";
 import type { Model } from "../../packages/core/src/model.js";
 import type { LocalSnapshot } from "../../apps/web/src/local-projects";
@@ -6,7 +7,7 @@ import type { LocalSnapshot } from "../../apps/web/src/local-projects";
 function recovery(page: Page, snapshot?: LocalSnapshot) {
   return page.evaluate(async (snapshot) => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const request = indexedDB.open("archimate-ai", 1);
+      const request = indexedDB.open("archimate-ai");
       request.onsuccess = () => resolve(request.result);
       request.onerror = () => reject(request.error);
     });
@@ -41,4 +42,9 @@ export async function loadModel(page: Page, model: Model) {
     conflict: false,
   });
   await page.reload();
+}
+
+export async function savedDocument(page:Page,index:number){
+ const doc=(await savedModel(page))?.references?.at(index);
+ return doc?.content?currentData(doc):""
 }

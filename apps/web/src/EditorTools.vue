@@ -28,7 +28,7 @@ import {
   addRelated,
   viewpoints,
 } from "../../../packages/core/src/editor.js";
-const plain = <T,>(value: T): T => JSON.parse(JSON.stringify(value));
+import { plain } from "./snapshot";
 const preservePoints = defineModel<boolean>("preservePoints", {
   required: true,
 });

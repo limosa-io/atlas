@@ -1,10 +1,12 @@
+import { projectIndex } from "./graph.js";
+import { arrangeMessages } from "./sequence.js";
+import { extraTypes } from "./languages.js";
 import { catalogSchema, validateCatalog, validateFields } from "./catalog.js";
 import { automaticReconnectionRouting } from "./routing-geometry.js";
 import { fitChangedText } from "./text-sizing.js";
 import { diagnostics } from "./diagnostics.js";
 import { z } from "zod";
 import {
-  referenceData,
   referenceSchema,
   connectionSchema,
   elementSchema,
@@ -23,6 +25,24 @@ import {
 const id = z.string().min(1);
 export const commandSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("setCatalog"), catalog: catalogSchema }),
+  z.object({
+    type: z.literal("editPart"),
+    document: id,
+    part: id,
+    name: z.string().optional(),
+    text: z.string().optional(),
+    hitPolicy: z
+      .enum([
+        "UNIQUE",
+        "FIRST",
+        "PRIORITY",
+        "ANY",
+        "COLLECT",
+        "RULE ORDER",
+        "OUTPUT ORDER",
+      ])
+      .optional(),
+  }),
   z.object({ type: z.literal("putReference"), reference: referenceSchema }),
   z.object({ type: z.literal("removeReference"), id }),
   z.object({ type: z.literal("renameModel"), name: z.string().min(1) }),
@@ -119,6 +139,35 @@ export function applyCommands(input: Model, commands: unknown): Model {
         validateCatalog(c.catalog);
         model.catalog = c.catalog;
         break;
+      case "editPart": {
+        const content = model.references?.find(
+          (r) => r.id === c.document,
+        )?.content;
+        const part = content?.parts.find((p) => p.id === c.part);
+        if (!part)
+          throw new CommandError("missing-target", "Unknown document part.");
+        if (c.text !== undefined) {
+          if (
+            part.type !== "text" ||
+            part.children.some((child) => typeof child !== "string")
+          )
+            throw new CommandError(
+              "invalid-model",
+              "Choose a text expression.",
+            );
+          part.children = [c.text];
+        }
+        if (c.hitPolicy !== undefined && part.type !== "decisionTable")
+          throw new CommandError("invalid-model", "Choose a decision table.");
+        for (const key of ["name", "hitPolicy"] as const) {
+          const value = c[key];
+          if (value === undefined) continue;
+          const attr = part.attributes.find((a) => a.name === key);
+          if (attr) attr.value = value;
+          else part.attributes.push({ name: key, value, namespace: "" });
+        }
+        break;
+      }
       case "putReference": {
         const ref = c.reference;
         if (
@@ -135,6 +184,11 @@ export function applyCommands(input: Model, commands: unknown): Model {
         break;
       }
       case "removeReference":
+        for (const ref of model.references ?? [])
+          if (ref.decisionLinks)
+            ref.decisionLinks = ref.decisionLinks.filter(
+              (l) => l.document !== c.id,
+            );
         model.references = model.references?.filter((r) => r.id !== c.id);
         break;
       case "renameModel":
@@ -142,6 +196,7 @@ export function applyCommands(input: Model, commands: unknown): Model {
         break;
       case "putElement":
         if (
+          !extraTypes.has(c.element.type) &&
           !Object.values(layers)
             .flat()
             .includes(c.element.type as any) &&
@@ -289,7 +344,7 @@ export function applyCommands(input: Model, commands: unknown): Model {
   if (
     model.references &&
     (model.references.length > 498 ||
-      model.references.reduce((n, r) => n + referenceData(r).length, 0) >
+      model.references.reduce((n, r) => n + r.data.length, 0) >
         28000000)
   )
     throw new CommandError(
@@ -309,6 +364,24 @@ export function applyCommands(input: Model, commands: unknown): Model {
     );
   }
   fitChangedText(input, model);
+  for (const v of model.views) {
+    if (
+      v.notation === "uml" &&
+      v.family === "Sequence" &&
+      batch.some(
+        (c) =>
+          ("viewId" in c && c.viewId === v.id) ||
+          (c.type === "putView" && c.view.id === v.id) ||
+          (c.type === "putRelationship" &&
+            v.connections.some(
+              (x) => x.relationshipId === c.relationship.id,
+            )) ||
+          c.type === "deleteElement" ||
+          c.type === "deleteRelationship",
+      )
+    )
+      arrangeMessages(model, v);
+  }
   if (
     batch.some((c) =>
       [
@@ -416,6 +489,14 @@ export function applyCommands(input: Model, commands: unknown): Model {
       "Changes would create invalid references.",
       errors,
     );
+  if (
+    !oldErrors.size ||
+    model.links ||
+    model.models ||
+    model.resources ||
+    model.relationships.some((r) => r.endpoints)
+  )
+    projectIndex(model);
   return model;
 }
 /** Reconnect a model relationship and reconcile all its visual occurrences atomically. */

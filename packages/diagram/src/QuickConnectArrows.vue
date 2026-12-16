@@ -261,7 +261,7 @@ const directions = [
           :aria-label="'Add ' + item.name"
           @click.stop="pick(item)"
         >
-          <i v-if="item.icon" aria-hidden="true" :class="item.icon" />
+          <i v-if="item.icon" aria-hidden="true">{{item.icon}}</i>
           <ConceptIcon v-else :type="item.id" />
           <span
             >{{ item.name }}<small>{{ item.relationship }}</small></span

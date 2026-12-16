@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import type { inspectNative } from "../../../packages/adapters/src/bizzdesign.js";
-const props = defineProps<{ inventory: ReturnType<typeof inspectNative> }>();
+const props = defineProps<{
+  inventory: ReturnType<typeof inspectNative>;
+  diagramId?: string;
+}>();
 const selected = ref(
   props.inventory.occurrences.find(
     (o) => o.rect && o.attributes.mm_concept !== "Canvas",
@@ -9,7 +12,7 @@ const selected = ref(
 );
 const preview = computed(() => {
   const entries = props.inventory.occurrences.filter(
-    (o) => o.diagramId === selected.value,
+    (o) => o.diagramId === (props.diagramId ?? selected.value),
   );
   const nodes = entries
     .flatMap((o) => {
@@ -70,7 +73,7 @@ const preview = computed(() => {
 });
 </script>
 <template>
-  <label
+  <label v-if="!diagramId"
     >Diagram<select v-model="selected">
       <option v-for="d in inventory.diagrams" :key="d.id" :value="d.id">
         {{ d.name || "Diagram" }} · {{ d.id }}
@@ -116,7 +119,7 @@ const preview = computed(() => {
       </text>
     </g>
   </svg>
-  <p>
+  <p v-if="!diagramId">
     {{ preview.nodes.length }} shapes · {{ preview.lines.length }} connectors.
     Layout is approximate. Nested positions, symbols and styling may differ.
     Empty or very large diagrams have no preview.

@@ -1,3 +1,4 @@
+import { readProject } from "../../../packages/adapters/src/project.js";
 import { defineStore } from "pinia";
 import { computed, onScopeDispose, ref, watch } from "vue";
 import {
@@ -18,11 +19,11 @@ export { plain } from "./snapshot";
 export const useEditor = defineStore("editor", () => {
   const history = new History(sampleModel());
   const model = ref<Model>(history.model);
-  const viewId = ref(model.value.views[0].id);
+  const viewId = ref(model.value.views[0]?.id ?? "");
   const bpmnId = ref<string>();
   const bpmn = computed(() =>
     model.value.references?.find(
-      (r) => r.format === "bpmn" && r.id === bpmnId.value,
+      (r) => ["dmn", "bpmn"].includes(r.format) && r.id === bpmnId.value,
     ),
   );
   const bpmnPage = ref("");
@@ -41,10 +42,19 @@ export const useEditor = defineStore("editor", () => {
   const conflict = ref(false);
   const session = ref<Session>({ email: null });
   const historyTick = ref(0);
+  const blankView: Model["views"][number] = {
+    id: "",
+    labels: { en: "No diagram" },
+    documentation: {},
+    viewpoint: "",
+    nodes: [],
+    connections: [],
+  };
   const view = computed(
     () =>
       model.value.views.find((v) => v.id === viewId.value) ??
-      model.value.views[0],
+      model.value.views[0] ??
+      blankView,
   );
   const selectedEdges = ref<string[]>([]);
   function setSelection(nodes: string[] = [], edges: string[] = []) {
@@ -240,9 +250,16 @@ export const useEditor = defineStore("editor", () => {
     routingBusy.value = false;
     status.value = "Routing cancelled; previous model retained.";
   }
-  watch(viewId, () => {
-    if (routingBusy.value) cancelPendingRouting();
-  });
+  let restoringView = false;
+  watch(
+    viewId,
+    () => {
+      if (restoringView) return;
+      if (routingBusy.value) cancelPendingRouting();
+      if (!disposed) void persist();
+    },
+    { flush: "sync" },
+  );
   function navigateHistory(direction: "undo" | "redo") {
     return enqueue(() => {
       model.value = history[direction]();
@@ -254,6 +271,7 @@ export const useEditor = defineStore("editor", () => {
     location: ProjectLocation | null = null,
     processId?: string,
   ) {
+    const incoming = plain(readProject(m));
     editEpoch++;
     cancelRouting();
     void persist();
@@ -263,14 +281,14 @@ export const useEditor = defineStore("editor", () => {
     clearTimeout(saveTimer);
     bpmnPage.value = "";
     bpmnId.value = processId;
-    history.reset(plain(modelSchema.parse(m)), location?.revision);
+    history.reset(incoming, location?.revision);
     model.value = history.model;
     cloud.value = location;
     dirty.value = false;
     conflict.value = false;
     setSelection();
     if (!model.value.views.some((v) => v.id === viewId.value))
-      viewId.value = model.value.views[0].id;
+      viewId.value = model.value.views[0]?.id ?? "";
     historyTick.value++;
     void persist();
   }
@@ -288,6 +306,9 @@ export const useEditor = defineStore("editor", () => {
   async function startProject(next: Model) {
     await beforeSwitch();
     replace(next);
+    // Keep import busy until recovery points at the new project. Large
+    // snapshots can still be queued when the canvas first becomes visible.
+    await persistence;
     if (session.value.email) await saveCloud();
   }
   function disconnectCloud() {
@@ -303,16 +324,18 @@ export const useEditor = defineStore("editor", () => {
       const saved = await local.recover();
       if (generation !== initialGeneration) return;
       if (saved) {
-        history.reset(
-          plain(modelSchema.parse(saved.model)),
-          saved.cloud?.revision,
-        );
+        history.reset(plain(readProject(saved.model)), saved.cloud?.revision);
         model.value = history.model;
         cloud.value = saved.cloud;
         dirty.value = !!saved.dirty;
         conflict.value = !!saved.conflict;
         bpmnId.value = saved.bpmnId;
-        viewId.value = saved.viewId ?? model.value.views[0].id;
+        restoringView = true;
+        try {
+          viewId.value = saved.viewId ?? model.value.views[0]?.id ?? "";
+        } finally {
+          restoringView = false;
+        }
         historyTick.value++;
       } else {
         const initial = await routeInWorker(history.model);

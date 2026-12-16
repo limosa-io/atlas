@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { bpmnTheme, styleProcess } from "./bpmn-theme";
-import { computed, ref, watch, onBeforeUnmount } from "vue";
+import { currentData } from "../../../packages/adapters/src/structured.js";
+
+import DocumentCanvas from "../../../packages/diagram/src/DocumentCanvas.vue";
+import { readDiagram } from "../../../packages/core/src/document-diagram";
+import { computed, ref, watch, shallowRef } from "vue";
 import {
   emptyModel,
-  referenceData,
   label,
   type ReferenceDocument,
 } from "../../../packages/core/src/model.js";
@@ -11,7 +13,11 @@ import { download } from "./local-files";
 import { useEditor } from "./store";
 import { plain } from "./snapshot";
 const props = defineProps<{ pending?: ReferenceDocument }>();
-const emit = defineEmits<{ attached: []; edit: [id: string, page: string] }>();
+const emit = defineEmits<{
+  attached: [];
+  edit: [id: string, page: string];
+  locate: [id: string, viewId: string];
+}>();
 const store = useEditor();
 const selected = ref(store.bpmn?.id ?? store.model.references?.[0]?.id);
 const current = computed(
@@ -20,6 +26,19 @@ const current = computed(
     store.model.references?.find((r) => r.id === selected.value) ??
     store.model.references?.[0],
 );
+const linkedViews = computed(() => {
+  const r = current.value;
+  if (!r || props.pending) return [];
+  const linked = new Set(r.elementIds);
+  return store.model.views.flatMap((v) => {
+    const id = v.nodes.find(
+      (n) => n.elementId && linked.has(n.elementId),
+    )?.elementId;
+    return id || r.viewIds.includes(v.id)
+      ? [{ id: id ?? v.id, view: v.id, name: label(v) }]
+      : [];
+  });
+});
 const host = ref<HTMLDivElement>();
 const saved = ref(false);
 const warning = ref(""),
@@ -29,11 +48,8 @@ const warning = ref(""),
 const draft = ref<ReferenceDocument>();
 const diagrams = ref<string[]>([]),
   diagram = ref("");
-let destroy: (() => void) | undefined;
-onBeforeUnmount(() => destroy?.());
-function bytes(data: string) {
-  return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-}
+const preview = shallowRef<ReturnType<typeof readDiagram>>();
+import {decoded as bytes} from "../../../packages/adapters/src/xml.js";
 watch(
   current,
   (r, previous) => {
@@ -47,8 +63,7 @@ watch(
 watch(
   [current, host, diagram],
   async ([r, el, id], _, cleanup) => {
-    destroy?.();
-    destroy = undefined;
+    preview.value = undefined;
     image.value = warning.value = "";
     diagrams.value = [];
     if (!r || !el) return;
@@ -57,12 +72,15 @@ watch(
       active = false;
     });
     try {
-      if (r.format === "png") {
-        image.value = "data:image/png;base64," + r.data;
+      if (r.format === "png" || r.format === "jpg") {
+        image.value =
+          (r.format === "jpg"
+            ? "data:image/jpeg;base64,"
+            : "data:image/png;base64,") + r.data;
         return;
       }
-      const xml = new TextDecoder().decode(bytes(referenceData(r)));
       if (r.format === "svg") {
+        const xml = new TextDecoder().decode(bytes(currentData(r)));
         const { default: purify } = await import("dompurify");
         if (!active) return;
         const svg = purify
@@ -97,26 +115,18 @@ watch(
           "The preview strips scripts, external images and some styles. The original stays unchanged.";
         return;
       }
-      const [{ default: Viewer }] = await Promise.all([
-        import("bpmn-js/lib/NavigatedViewer"),
-        import("bpmn-js/dist/assets/diagram-js.css"),
-        import("bpmn-js/dist/assets/bpmn-js.css"),
-      ]);
-      if (!active) return;
-      const viewer = new Viewer({ container: el, ...bpmnTheme });
-      styleProcess(viewer);
-      destroy = () => viewer.destroy();
-      const result = await viewer.importXML(xml, id || undefined);
-      if (!active) return;
-      diagrams.value = (viewer.getDefinitions()?.diagrams ?? []).map(
-        (d: { id: string }) => d.id,
-      );
-      viewer
-        .get<{ zoom: (mode: string) => void }>("canvas")
-        .zoom("fit-viewport");
-      if (result.warnings.length)
+      if (r.format !== "bpmn") {
         warning.value =
-          "Some BPMN details could not be displayed. Check the original before relying on this preview.";
+          r.format === "dmn"
+            ? "Open the decision editor to inspect requirements, tables and expressions."
+            : "Preserved as a download only.";
+        return;
+      }
+      const parsed = readDiagram(r, id);
+      preview.value = parsed;
+      diagrams.value = parsed.diagrams.map((d) => d.id);
+      if (parsed.incomplete)
+        warning.value = "Some details are preserved in XML only.";
     } catch {
       if (active)
         warning.value =
@@ -131,7 +141,8 @@ async function openProject() {
   busy.value = true;
   try {
     const model = emptyModel(
-      r.name.replace(/(\.bpmn2?)?(\.xml)?$/i, "") || "Process",
+      r.name.replace(/(\.bpmn2?|\.dmn)?(\.xml)?$/i, "") ||
+        (r.format === "dmn" ? "Decision" : "Process"),
     );
     model.references = [plain(r)];
     await store.startProject(model);
@@ -176,8 +187,11 @@ async function save(remove = false, edit = false) {
     >
     <p v-else>
       {{ current.name }} · {{ current.format.toUpperCase() }} ·
-      {{ current.format === "bpmn" ? "Editable BPMN" : "Read only" }}. Attaching
-      saves the original file with {{ store.model.name
+      {{
+        ["bpmn", "dmn"].includes(current.format)
+          ? "Editable " + current.format.toUpperCase()
+          : "Read only"
+      }}. Attaching saves the original file with {{ store.model.name
       }}{{ store.cloud ? " in the cloud" : " on this device" }}.
     </p>
     <label v-if="diagrams.length > 1"
@@ -188,6 +202,7 @@ async function save(remove = false, edit = false) {
       </select></label
     >
     <div ref="host" class="reference-preview">
+      <DocumentCanvas v-if="preview" :diagram="preview" readonly />
       <img
         v-if="image"
         :src="image"
@@ -199,11 +214,23 @@ async function save(remove = false, edit = false) {
     <p v-if="!pending && store.model.source?.archive">
       Removing an attachment leaves the original imported ZIP intact.
     </p>
-    <div v-if="pending && current.format === 'bpmn'" class="inline-actions">
+    <div
+      v-if="pending && ['bpmn', 'dmn'].includes(current.format)"
+      class="inline-actions"
+    >
       <button :disabled="busy" @click="openProject">
         Open as new {{ store.session.email ? "cloud" : "local" }} project
       </button>
       <span>Or attach it to {{ store.model.name }} with optional links.</span>
+    </div>
+    <div v-if="linkedViews.length" class="inline-actions">
+      <button
+        v-for="target in linkedViews"
+        :key="target.view"
+        @click="emit('locate', target.id, target.view)"
+      >
+        Go to {{ target.name }}
+      </button>
     </div>
     <div class="links" @change="saved = false">
       <label
@@ -227,11 +254,15 @@ async function save(remove = false, edit = false) {
         {{ pending ? "Attach to project" : "Save links" }}
       </button>
       <button
-        v-if="current.format === 'bpmn'"
+        v-if="['bpmn', 'dmn'].includes(current.format)"
         :disabled="busy"
         @click="pending ? save(false, true) : emit('edit', current.id, diagram)"
       >
-        {{ pending ? "Attach and edit" : "Open BPMN editor" }}
+        {{
+          pending
+            ? "Attach and edit"
+            : "Open " + current.format.toUpperCase() + " editor"
+        }}
       </button>
       <button
         @click="

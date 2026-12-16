@@ -1,3 +1,4 @@
+import {savedDocument} from "./recovery";
 import { test, expect, type Page, type Locator } from "@playwright/test";
 import { savedModel } from "./recovery";
 
@@ -78,7 +79,7 @@ test("BPMN hover works without selection and reverses the flow from an end event
     .poll(
       async () =>
         Buffer.from(
-          (await savedModel(page))?.references?.[0]?.bpmnEdit ?? "",
+          await savedDocument(page,0),
           "base64",
         )
           .toString()

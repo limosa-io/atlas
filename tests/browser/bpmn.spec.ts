@@ -1,3 +1,4 @@
+import {savedDocument} from "./recovery";
 import { test, expect, type Page } from "@playwright/test";
 import { savedModel } from "./recovery";
 import { projectAction } from "./project-menu";
@@ -62,7 +63,7 @@ test("create, connect, edit, undo and recover a process", async ({
   await expect
     .poll(async () =>
       Buffer.from(
-        (await savedModel(page))?.references?.[0].bpmnEdit ?? "",
+        await savedDocument(page,0),
         "base64",
       ).toString(),
     )
@@ -143,7 +144,7 @@ test("edit an imported process and retain the original", async ({
   await expect
     .poll(async () =>
       Buffer.from(
-        (await savedModel(page))?.references?.[0].bpmnEdit ?? "",
+        await savedDocument(page,0),
         "base64",
       ).toString(),
     )
@@ -230,7 +231,7 @@ test("drag an Atlas arrow to an existing BPMN task and adjust the saved route", 
   await page.reload();
   await expect(pane.locator(".djs-connection")).toHaveCount(1);
   const xml = Buffer.from(
-    (await savedModel(page))?.references?.[0].bpmnEdit ?? "",
+    await savedDocument(page,0),
     "base64",
   ).toString();
   expect(xml.match(/<di:waypoint/g)?.length).toBeGreaterThan(2);
@@ -319,7 +320,7 @@ test("keep the BPMN type picker inside the screen", async ({ page }, info) => {
   await expect
     .poll(async () =>
       Buffer.from(
-        (await savedModel(page))?.references?.[0]?.bpmnEdit ?? "",
+        await savedDocument(page,0),
         "base64",
       ).toString(),
     )
@@ -355,7 +356,7 @@ test("BPMN colours and gateway tips on reroute", async ({ page }, info) => {
     expect(result?.ToReturn_di?.resolved?.[0]).toEqual({ x: 355, y: 175 });
     expect(JSON.stringify(result)).not.toContain("gateway-");
     const xml = Buffer.from(
-      (await savedModel(page))?.references?.[0]?.bpmnEdit ?? "",
+      await savedDocument(page,0),
       "base64",
     ).toString();
     expect(xml).toContain('waypoint x="380" y="200"');
@@ -369,4 +370,45 @@ test("BPMN colours and gateway tips on reroute", async ({ page }, info) => {
   await pane.screenshot({
     path: "test-results/branch-" + info.project.name + ".png",
   });
+});
+
+test("an edit preserves extension data, imported colours and untouched waypoints", async ({
+  page,
+}, info) => {
+  test.skip(info.project.name !== "desktop", "XML round trip");
+  const source = readFileSync("fixtures/branching.bpmn", "utf8")
+    .replace(
+      "<definitions ",
+      '<definitions xmlns:vendor="urn:vendor" xmlns:bioc="http://bpmn.io/schema/bpmn/biocolor/1.0" ',
+    )
+    .replace(
+      'name="Review order"/>',
+      'name="Review order"><extensionElements><vendor:flag enabled="true"/></extensionElements></userTask>',
+    )
+    .replace('id="Review_di"', 'id="Review_di" bioc:fill="#ffeedd"');
+  await page.goto("/");
+  await page
+    .getByLabel("Import model file")
+    .setInputFiles({
+      name: "vendor.bpmn",
+      buffer: Buffer.from(source),
+      mimeType: "application/xml",
+    });
+  await page.getByRole("button", { name: "Attach and edit" }).click();
+  const task = page.locator('.bpmn-surface [data-element-id="Review"]');
+  await expect(task.locator("rect")).toHaveCSS("fill", "rgb(255, 238, 221)");
+  await task.click();
+  const input = page
+    .getByLabel("BPMN properties")
+    .getByLabel("Name", { exact: true });
+  await input.fill("Check & approve");
+  await input.press("Enter");
+  const edited = async () =>
+    Buffer.from(
+      await savedDocument(page,0),
+      "base64",
+    ).toString();
+  await expect.poll(edited).toContain("Check &amp; approve");
+  expect(await edited()).toContain('<vendor:flag enabled="true"');
+  expect(await edited()).toContain('<di:waypoint x="367" y="212"');
 });

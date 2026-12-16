@@ -12,6 +12,10 @@
 | Folders/organizations                 | Source retained; exchange organizations retained                     | Edited native exports preserve existing folder IDs and hierarchy; cross-format folder mapping incomplete |
 | Unsupported extensions                | Original XML retained; unchanged same-format export preserves source | Edited exports may omit unsupported fields; acknowledgement required                                     |
 | SVG and PNG                           | Browser download of escaped vector geometry                          | Simplified rendering; does not yet reproduce every notation marker and style                             |
+| UML XMI | Recognized objects, relationships and UMLDI bounds | Experimental subset. Preserve the original and check ownership and behavior after conversion |
+| Decision XML | DMN 1.3 requirements, tables and literal expressions | No simulation. Compatible 1.2 documents keep their namespaces. Other expression types are preserved in XML only |
+| Native XML 2.0 | Original bytes, edited fixtures, template-based embedded packages | Experimental. Enterprise Studio opening, editing and saving are unverified |
+| PDF and HTML | Single raster diagram in PDF and standalone HTML catalog report | Linked files are listed by name. No active document content is embedded |
 | PowerPoint (.pptx) | Browser downloads, slide dimensions, title text and embedded PNG | One ArchiMate view per file. Individual shapes are part of the picture. Microsoft PowerPoint rendering remains unverified. |
 
 The presentation theme is a view setting retained in Atlas and Editor JSON.
@@ -24,7 +28,7 @@ Standalone symbols and junctions keep their existing notation.
 
 Select **Import** to see supported tools and file extensions. Choose a file or
 drop it in the dialog or on the diagram. Inspection and mapping run locally.
-For DMN, export an SVG or PNG and attach it as a reference image.
+Open DMN 1.3 XML to edit decision diagrams and tables. See [multi-notation modeling](multi-notation.md).
 Only **Open imported model** starts a project. When signed in, this saves a cloud
 project including the retained source, which can contain skipped sheets, other
 models and unrelated database records. Keep originals separately. The normal
@@ -35,7 +39,7 @@ can push projects beyond server or JSON import limits.
 | --- | --- | --- | --- | --- |
 | Archi XML or ZIP | Model review | Elements, relationships, views, folders | Nested offsets, supported images, colors and weighted bends. Font and label placement can differ | Unverified |
 | BlueDolphin AMEFF XML or single-model ZIP | Model review and schema warnings | Standard concepts plus free shapes as decorations | Bounds, labels, basic colors and font size. Recognized shapes support approximate outlines, rotation and opacity. Unknown shapes fall back to rectangles. Text and alignment can differ | Unverified |
-| [Bizzdesign XML packages](bizzdesign.md) | Partial inventory and diagram preview | Select one ArchiMate3.0 model. Other metamodels remain inspection only | Relative nesting, scaled rectangles, colors and connector points. Profiles, decorations and exact anchors are incomplete | Unverified |
+| [Bizzdesign XML packages](bizzdesign.md) | Partial inventory and diagram preview | Select architecture, UML, process or decision models. Other recognizable diagrams can become generic views. Native writing is experimental and leaves custom models unchanged. | Relative nesting, scaled rectangles, colors and connector points. Profiles, decorations and exact anchors are incomplete | Unverified |
 | Sparx native package XML | Model review | ArchiMate stereotypes, package hierarchy and diagrams | Inverted Y, object bounds, path bends and repeated occurrences. Native offsets and styling can differ | Unverified |
 | Sparx SQLite .qea or .qeax (experimental) | Local query-only reader | Same converter as native XML. A real FRAME database tested schema reading and rejection. Editable ArchiMate coverage uses a fictional database | Same as native XML. No representative ArchiMate database or independent .qeax sample verified | Unverified |
 | SAP LeanIX .xlsx (experimental) | Editable mapping and mandatory review | Machine-header inventory rows, custom fields and relationship columns | Optional generated overview. No original diagram geometry | Unverified |
@@ -131,7 +135,10 @@ command coverage, not new external-vendor re-import certification.
 
 [Process modeling](bizzdesign.md#model-bpmn-processes-in-atlas) supports
 creating diagrams and importing BPMN 2.0 XML with diagram interchange.
-Atlas uses bpmn-js for notation rules and XML serialization. The shared Atlas
+Atlas supports flat process editing for common tasks, events, gateways and sequence
+flows. The renderer simplifies pools, lanes, nested processes, specialized event
+symbols and non-sequence connectors. Extensions stay in the document during
+unrelated edits. Review complex documents in their original tool. The shared Atlas
 router writes the resulting waypoints into BPMN DI. Standalone BPMN files
 preserve the path geometry. Keep the Atlas project to retain routing modes,
 pinned points and attachment choices. Browser tests cover creation, connection,
@@ -150,3 +157,25 @@ references. PNG output is capped at 8192 pixels per side and 50 megapixels.
 Single-view exports from multi-view models omit the original folder tree,
 which can reference content outside the selected view. Use a whole-model
 export to retain supported folder information.
+
+## Project version 3 conversion matrix
+
+| Format | Read | Write | Representative checks and limits |
+| --- | --- | --- | --- |
+| Atlas JSON | 3 | 3 | Mixed graphs, typed fields, extensions, resources, routing and linked documents |
+| Atlas migration ZIP | 3 | 3 | Linked files, original bytes, structured edits, manifest and path checks. Local-only native files remain on the device |
+| ArchiMate Exchange | XML | XML | XSD, selected views, edited semantics and layout. Typed fields become text |
+| Archi | XML and ZIP | XML and ZIP | Folders, nesting, images, edited fixture reimport |
+| BizzDesign | Native package and backups | XMA, XMAM with template, original | Selection, recognized models, update, unchanged bytes. Inconsistent visual associations become annotations with a warning |
+| BlueDolphin | AMEFF dialect | Standard Exchange only | Custom outlines and rotation may simplify |
+| Sparx Enterprise Architect | Package XML and QEA | No | Connector mapping, SQLite conversion and diagnostic review |
+| LeanIX | XLSX | No | Column mapping and inventory conversion |
+| UML | XMI | XMI | Supported classifier and diagram subset, signatures, multiplicities and sequence ordering |
+| BPMN | XML with DI | XML | Process edits, ports, routing, undo, extension preservation and recovery |
+| DMN | XML | XML | Requirements and supported decision table edits. Expressions remain language-tagged text |
+| Visio | VSDX | No | Approximate diagram conversion |
+| Inventory | Delimited text, workbook mapping and literal SQL inserts | CSV and XLSX | Catalog tools handle spreadsheet output. SQL statements never execute |
+| Attachments | Images, PDF, Office, RTF, HTML and EMF | Original bytes | Sanitized SVG previews, other documents may be download-only |
+| Presentation | No | SVG, PNG, PDF, HTML and PowerPoint | Browser rendering, download and slide checks. These are presentation outputs |
+
+A successful internal reimport does not establish external vendor interoperability. Reopen edited exports in the corresponding applications before relying on them for vendor handoff.

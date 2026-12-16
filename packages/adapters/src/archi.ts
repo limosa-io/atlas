@@ -1,3 +1,4 @@
+import { propertyText } from "../../core/src/schemas.js";
 import { archiFolders } from "./folders.js";
 import {
   label,
@@ -171,10 +172,10 @@ export function importArchi(
 }
 export function exportArchi(m: Model) {
   let root: any;
-  const prop = (e: { properties: Record<string, string> }) =>
+  const prop = (e: { properties: Model["properties"] }) =>
     Object.entries(e.properties).map(([key, value]) => ({
       "@key": key,
-      "@value": value,
+      "@value": propertyText(value),
     }));
   const nativeRaw = (raw: unknown): Record<string, any> => {
     if (m.source?.format !== "archi" || !raw || typeof raw !== "object")

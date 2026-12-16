@@ -553,6 +553,11 @@ textarea::placeholder {
   height: 32px;
 }
 .inspector {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  overflow-wrap: anywhere;
   width: 264px;
   flex-shrink: 0;
   background: var(--panel);
@@ -562,22 +567,71 @@ textarea::placeholder {
 }
 .inspector .pane-heading {
   margin: 0 -18px;
-  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
 }
 .selection-kind {
   display: flex;
   gap: 7px;
   align-items: center;
-  font-size: 11px;
-  color: var(--muted);
-  margin-bottom: 18px;
+  font-size: 13px;
+  font-weight: 650;
 }
 .inspector h3 {
-  margin: 23px 0 10px;
+  font-size: 13px;
+}
+.inspector > h3:not(.pane-heading + h3),
+.inspector .routing-inspector h3 {
+  border-top: 1px solid var(--border);
+  margin: 6px -18px 0;
+  padding: 16px 18px 0;
+}
+.inspector label {
+  margin: 0;
+  min-width: 0;
+  gap: 4px;
+}
+.inspector :is(input, textarea, select) {
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--ink);
+  min-width: 0;
+}
+.inspector label:has(> input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  min-height: 34px;
+  line-height: 1.4;
+}
+.inspector input[type="checkbox"] {
+  flex: none;
+  margin: 0;
+  height: 17px;
+}
+.inspector :is(p, details, .viewpoint-guide) {
+  font-size: 12px;
+  line-height: 1.5;
+}
+.inspector summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding: 5px 0;
+}
+.inspector details > :not(summary),
+.inspector .routing-point > :not(legend),
+.inspector .viewpoint-guide > * + * {
+  margin-top: 8px;
+}
+.inspector :is(.inline-actions, .port-inspector, dl, .usage-link) {
+  margin: 0;
+}
+.inspector .inline-actions button {
+  flex: 1 1 auto;
 }
 .inspector .geometry {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
 }
 .geometry label {
@@ -597,9 +651,6 @@ textarea::placeholder {
 .inspector button {
   font-size: 11px;
 }
-.inspector .inline-actions button {
-  flex: 1;
-}
 .property-row {
   display: flex;
   justify-content: space-between;
@@ -611,10 +662,6 @@ textarea::placeholder {
 .property-row > span {
   overflow-wrap: anywhere;
   min-width: 0;
-}
-.inspector > input {
-  margin-bottom: 6px;
-  font-size: 12px;
 }
 .usage-link {
   border: 0;
@@ -637,9 +684,6 @@ textarea::placeholder {
 }
 .inspector-empty p {
   font-size: 12px;
-}
-.model-summary {
-  border-top: 1px solid var(--border);
 }
 dl {
   margin: 10px 0 20px;
@@ -877,7 +921,7 @@ dd {
     display: flex;
   }
   .inspector.open {
-    display: block;
+    display: grid;
   }
   .navigator > * {
     flex-shrink: 0;

@@ -1,3 +1,4 @@
+import {currentData,readContent} from "../packages/adapters/src/structured.js";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { strToU8, zipSync, unzipSync } from "fflate";
@@ -60,23 +61,32 @@ it("rejects foreign namespaces, unsupported native packages and BPMN without lay
     ),
   ).toThrow("DMN");
 });
-it("preserves source bytes, links, metadata and IDs through migration", async () => {
+it("preserves source bytes, links, migration reports and IDs through migration", async () => {
   const m = sampleModel(),
     reference = readReference(fixture("review.bpmn"), "review.bpmn");
   reference.elementIds = [m.elements[0].id];
   reference.viewIds = [m.views[0].id];
   const linked = applyCommands(m, [{ type: "putReference", reference }]);
-  linked.migrationMetadata = { [m.elements[0].id]: { sourceId: "3" } };
+  linked.migrationReport = [{
+    id: m.views[0].id,
+    model: m.id,
+    name: "Overview",
+    notation: "archimate",
+    outcome: "Imported",
+  }];
   expect(() => exportFile(linked, "exchange")).toThrow("omits");
   const zip = await processOperation({
     type: "migration",
     model: linked,
     acknowledgeLoss: true,
   });
-  const result = importFile(zip).model;
+  const imported = importFile(zip);
+  expect(imported.format).toBe("migration");
+  const result = imported.model;
   expect(result.references).toEqual([reference]);
-  expect(result.migrationMetadata).toEqual(linked.migrationMetadata);
-  expect(result.source?.archive).toEqual(Buffer.from(zip).toString("base64"));
+  expect(result.migrationReport).toEqual(linked.migrationReport);
+  expect(result).toEqual(linked);
+  expect(JSON.parse(new TextDecoder().decode(unzipSync(zip)["manifest.json"])).version).toBe(3);
   expect(
     applyCommands(result, [
       { type: "deleteElement", id: m.elements[0].id, confirmed: true },
@@ -125,7 +135,7 @@ it("packages the current BPMN revision and keeps original input bytes in Atlas",
   const m = sampleModel();
   const r = newProcess("Orders & returns");
   expect(atob(r.data)).toContain("Orders &amp; returns");
-  r.bpmnEdit = btoa(atob(r.data).replace("Orders", "Requests"));
+  r.content = readContent(btoa(atob(r.data).replace("Orders", "Requests")), "bpmn");
   m.references = [r];
   const zip = await processOperation({
     type: "migration",
@@ -133,7 +143,8 @@ it("packages the current BPMN revision and keeps original input bytes in Atlas",
     acknowledgeLoss: true,
   });
   const again = importFile(zip).model.references![0];
-  expect(again.data).toBe(r.bpmnEdit);
-  expect(again.bpmnEdit).toBeUndefined();
+  expect(again.data).toBe(r.data);
+  expect(atob(currentData(again))).toContain("Requests");
+  expect(again.content).toEqual(r.content);
   expect(atob(r.data)).toContain("Orders");
 });

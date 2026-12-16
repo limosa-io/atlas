@@ -1,3 +1,4 @@
+import { propertyText } from "../../core/src/schemas.js";
 import { exchangeFolders } from "./folders.js";
 import {
   EXCHANGE_NAMESPACE,
@@ -183,12 +184,12 @@ export function exportExchange(m: Model) {
       ),
     ),
   ];
-  const props = (o: { properties: Record<string, string> }) =>
+  const props = (o: { properties: Model["properties"] }) =>
     Object.keys(o.properties).length
       ? {
           property: Object.entries(o.properties).map(([key, value]) => ({
             "@propertyDefinitionRef": `prop-${propNames.indexOf(key)}`,
-            value: { "#text": value },
+            value: { "#text": propertyText(value) },
           })),
         }
       : undefined;

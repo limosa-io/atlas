@@ -156,6 +156,8 @@ it("maps vendor prefixes, Realisation and native diagram references", async () =
   expect(r.result.model.elements[0].type).toBe("Capability");
   expect(r.result.model.relationships[0].type).toBe("Realization");
   expect(r.result.model.views[0].nodes[1].viewRef).toBe("biz-10");
+  expect(r.result.model.views[0].connections[0].kind).toBe("annotation");
+  expect(r.result.issues.join(" ")).toContain("biz-15 kept as an annotation");
 });
 it("renders rotated shapes with escaped text and a bounded opacity", () => {
   const svg = figureSvg(

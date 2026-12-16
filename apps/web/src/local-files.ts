@@ -1,3 +1,4 @@
+import {pickerAccept} from "../../../packages/processing/src/manifests.js";
 /** Browser I/O only. Conversion and model validation stay in shared packages. */
 interface PickerType {
   description: string;
@@ -40,23 +41,7 @@ export async function chooseModelFile(
       types: [
         {
           description: "Architecture models",
-          accept: {
-            "application/xml": [
-              ".xml",
-              ".archimate",
-              ".xma",
-              ".xmam",
-              ".bpmn",
-              ".bpmn2",
-            ],
-            "image/svg+xml": [".svg"],
-            "image/png": [".png"],
-            "application/json": [".json"],
-            "application/octet-stream": [".qea", ".qeax"],
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet":
-              [".xlsx"],
-            "application/zip": [".zip"],
-          },
+          accept: pickerAccept,
         },
       ],
     });

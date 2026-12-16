@@ -332,6 +332,8 @@ it("follows live revisions, preserves selection and protects unsaved edits", asy
 
 it("serializes BPMN edits and history with project changes without routing ArchiMate views", async () => {
   const { newProcess } = await import("../packages/adapters/src/bpmn.js");
+  const { currentData, readContent } =
+    await import("../packages/adapters/src/structured.js");
   const process = newProcess("Review orders");
   const original = JSON.stringify(store.model.views);
   await store.apply([{ type: "putReference", reference: process }]);
@@ -344,8 +346,9 @@ it("serializes BPMN edits and history with project changes without routing Archi
         type: "putReference",
         reference: {
           ...r,
-          bpmnEdit: btoa(
-            atob(r.data).replace("Review orders", "Review changes"),
+          content: readContent(
+            btoa(atob(r.data).replace("Review orders", "Review changes")),
+            "bpmn",
           ),
         },
       },
@@ -353,9 +356,9 @@ it("serializes BPMN edits and history with project changes without routing Archi
   });
   const undo = store.undo();
   await Promise.all([edit, undo]);
-  expect(store.bpmn?.bpmnEdit).toBeUndefined();
+  expect(currentData(store.bpmn!)).toBe(process.data);
   await store.redo();
-  expect(atob(store.bpmn!.bpmnEdit!)).toContain("Review changes");
+  expect(atob(currentData(store.bpmn!))).toContain("Review changes");
   expect(store.bpmn?.data).toBe(process.data);
   expect(mocks.route).not.toHaveBeenCalled();
   expect(JSON.stringify(store.model.views)).toBe(original);

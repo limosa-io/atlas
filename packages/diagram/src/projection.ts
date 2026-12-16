@@ -33,7 +33,13 @@ export function projectDiagram(
       children.set(n.parentId, group);
     }
   const hidden = hiddenNodes(view);
-  const labels = labelPositions(model, view);
+  const paths = new Map<string, Point[]>();
+  function path(c: View["connections"][number]) {
+    let points = paths.get(c.id);
+    if (!points) paths.set(c.id, (points = connectionPath(view, c)));
+    return points;
+  }
+  const labels = labelPositions(model, view, path, hidden, relationships);
   const nodes = orderedNodes(view)
     .filter((n) => !hidden.has(n.id))
     .map((n) => {
@@ -52,6 +58,7 @@ export function projectDiagram(
           container: children.has(n.id),
           viewRef: n.viewRef ?? element?.detailViewId,
           concept: element?.type,
+          properties: element?.properties,
           label: element ? label(element) : n.label,
         },
       };
@@ -64,7 +71,7 @@ export function projectDiagram(
     .map((c) => ({
       id: `anchor-${c.id}`,
       type: "connectionAnchor",
-      position: pathLabel(connectionPath(view, c)),
+      position: pathLabel(path(c)),
       draggable: false,
       selectable: false,
       style: { width: "1px", height: "1px" },
@@ -80,7 +87,7 @@ export function projectDiagram(
   const gaps = crossingGaps(
     visibleConnections.map((c) => ({
       id: c.id,
-      points: connectionPath(view, c),
+      points: path(c),
     })),
     bridges,
   );
@@ -101,12 +108,10 @@ export function projectDiagram(
           `target:${attachmentPoint(view, c, "target").side}`),
       data: {
         ...c,
-        routing: c.routing
-          ? { ...c.routing, resolved: connectionPath(view, c) }
-          : undefined,
+        routing: c.routing ? { ...c.routing, resolved: path(c) } : undefined,
         crossingGaps: gaps.get(c.id),
         crossingBridges: bridges.get(c.id),
-        displayPoints: connectionPath(view, c),
+        displayPoints: path(c),
         labelPosition: labels.get(c.id),
         label: relationship ? label(relationship) : "",
         accessType: relationship?.accessType,

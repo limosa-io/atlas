@@ -17,13 +17,7 @@ export const vectors = {
   bottom: { x: 0, y: 1 },
 };
 export function routeIntent(c: DiagramConnection): Routing {
-  return (
-    c.routing ?? {
-      mode: c.bendpoints.length ? "manual" : "automatic",
-      style: "orthogonal",
-      points: c.bendpoints.map((p, i) => ({ ...p, id: `legacy-${i}` })),
-    }
-  );
+  return c.routing ?? { mode: "automatic", style: "orthogonal", points: [] };
 }
 /** Explicit rerouting always releases both ends. Ordinary edits keep their intent. */
 export function rerouteConnection(
@@ -453,7 +447,10 @@ export function absolutePins(view: View, r: Routing): Point[] {
     return { x: p.x + origin.x, y: p.y + origin.y };
   });
 }
+import { messagePath } from "./sequence.js";
 export function connectionPath(view: View, c: DiagramConnection): Point[] {
+  const message = messagePath(view, c);
+  if (message) return message;
   if (c.routing?.resolved?.length && c.routing.status !== "conflict")
     return c.routing.resolved;
   const a = attachmentPoint(view, c, "source"),

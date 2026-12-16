@@ -1,8 +1,5 @@
 export { viewSvg } from "../../../packages/diagram/src/svg.js";
-export async function exportPng(
-  source: string | Promise<string>,
-  maxScale = 2,
-) {
+export async function raster(source: string | Promise<string>, maxScale = 2) {
   const svg = await source;
   const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
   try {
@@ -21,15 +18,22 @@ export async function exportPng(
     if (!ctx) throw Error("PNG rendering is unavailable in this browser.");
     ctx.scale(scale, scale);
     ctx.drawImage(img, 0, 0);
-    const blob = await new Promise<Blob>((resolve, reject) =>
-      canvas.toBlob((b) =>
-        b ? resolve(b) : reject(Error("PNG export failed.")),
-      ),
-    );
-    return blob;
+    return canvas;
   } finally {
     URL.revokeObjectURL(url);
   }
+}
+export async function exportPng(
+  source: string | Promise<string>,
+  maxScale = 2,
+) {
+  const canvas = await raster(source, maxScale);
+  const blob = await new Promise<Blob>((resolve, reject) =>
+    canvas.toBlob((b) =>
+      b ? resolve(b) : reject(Error("PNG export failed.")),
+    ),
+  );
+  return blob;
 }
 
 /** Start the clipboard write during the click, before PNG decoding yields. */

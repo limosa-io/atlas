@@ -1,3 +1,4 @@
+import { connectOccurrences } from "../../../packages/core/src/modeling.js";
 import type {
   Connection,
   EdgeMouseEvent,
@@ -684,7 +685,6 @@ export function useConnections(
       return;
     const a = store.view.nodes.find((n) => n.id === c.source)!,
       b = store.view.nodes.find((n) => n.id === c.target)!;
-    const id = c.relationshipId;
     const existing = store.view.connections.find(
       (edge) => edge.id === c.connectionId,
     );
@@ -699,23 +699,13 @@ export function useConnections(
       });
     await apply([
       ...commands,
-      {
-        type: "putRelationship",
-        relationship: {
-          id,
-          type,
-          source: a.elementId!,
-          target: b.elementId!,
-          labels: {},
-          documentation: {},
-          properties: {},
-        },
-      },
-      {
-        type: "putConnection",
-        viewId: store.view.id,
-        connection: sameEndpoints ? existing! : newConnection(c),
-      },
+      ...connectOccurrences(
+        store.view.id,
+        type,
+        a,
+        b,
+        sameEndpoints ? existing : newConnection(c),
+      ),
     ]);
     if (dismiss) pendingConnection.value = undefined;
   }

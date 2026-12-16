@@ -1,3 +1,4 @@
+import { mcpExports } from "../../../packages/processing/src/manifests.js";
 import { toNodeHandler } from "@modelcontextprotocol/node";
 import { McpServer, createMcpHandler } from "@modelcontextprotocol/server";
 import type { FastifyInstance, FastifyRequest } from "fastify";
@@ -192,6 +193,22 @@ export function createServer(
       return {
         projectId,
         revision: p.revision,
+        documents: p.model.references
+          ?.filter((r) =>
+            [r.name, r.format, r.id]
+              .join(" ")
+              .toLowerCase()
+              .includes(query.toLowerCase()),
+          )
+          .slice(offset, offset + limit)
+          .map(({ id, name, format, elementIds, viewIds, decisionLinks }) => ({
+            id,
+            name,
+            format,
+            elementIds,
+            viewIds,
+            decisionLinks,
+          })),
         ...Object.fromEntries(
           results.map(([kind, result]) => [kind, result.items]),
         ),
@@ -351,10 +368,12 @@ export function createServer(
     "export_model",
     {
       description:
-        "Export a model as XML. Acknowledge potential information loss for imported projects.",
+        "Export XML. Use documentId for BPMN or DMN. Review warnings before setting acknowledgeLoss for experimental UML XMI or native packages. Native update and original require retained XML.",
       inputSchema: z.object({
         ...project,
-        format: z.enum(["exchange", "archi"]),
+        format: z.enum(mcpExports),
+        documentId: z.string().optional(),
+        mode: z.enum(["create", "update", "original"]).optional(),
         acknowledgeLoss: z.boolean().default(false),
         viewIds: z.array(z.string()).optional(),
       }),
@@ -365,14 +384,87 @@ export function createServer(
         openWorldHint: false,
       },
     },
-    run(({ projectId, format, acknowledgeLoss, viewIds }) =>
-      processModel({
-        type: "export",
-        model: allowed(projectId).model,
+    run(
+      async ({
+        projectId,
         format,
         acknowledgeLoss,
         viewIds,
-      }),
+        documentId,
+        mode,
+      }) => {
+        const model = allowed(projectId).model;
+        if (format === "exchange" || format === "archi")
+          return processModel({
+            type: "export",
+            model,
+            format,
+            acknowledgeLoss,
+            viewIds,
+          });
+        if (viewIds)
+          throw Error(
+            "View selection is available for Archi and Exchange XML only.",
+          );
+        if (format === "bpmn" || format === "dmn") {
+          const matches = model.references?.filter(
+            (r) => r.format === format && (!documentId || r.id === documentId),
+          );
+          if (matches?.length !== 1)
+            throw Error(
+              "Choose one matching documentId from the project summary.",
+            );
+          return {
+            xml: Buffer.from(
+              (
+                await processModel({
+                  type: "convert",
+                  format,
+                  model,
+                  options: { documentId },
+                })
+              ).data,
+            ).toString("utf8"),
+            documentId: matches[0].id,
+          };
+        }
+        if (format === "uml") {
+          const warnings = [
+            "UML XMI exports the supported UML subset. Keep the original and the complete project.",
+          ];
+          return acknowledgeLoss
+            ? {
+                warnings,
+                xml: (
+                  await processModel({
+                    type: "convert",
+                    format,
+                    model,
+                    options: { acknowledgeLoss },
+                  })
+                ).data,
+              }
+            : { warnings };
+        }
+        const { bytes, ...review } = await processModel({
+          type: "nativeExport",
+          model,
+          options: {
+            mode:
+              mode ??
+              (model.source?.format === "bizzdesign" ? "update" : "create"),
+            embedded: format === "xmam",
+          },
+        });
+        if (review.extension !== "." + format)
+          throw Error(
+            "The source package uses " +
+              review.extension +
+              ". Choose that format.",
+          );
+        if (review.warnings.length && !acknowledgeLoss) return review;
+        return { ...review, xml: Buffer.from(bytes).toString("utf8") };
+      },
     ),
   );
   server.registerResource(

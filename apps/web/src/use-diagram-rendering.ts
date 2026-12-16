@@ -1,3 +1,4 @@
+import { propertyText } from "../../../packages/core/src/schemas.js";
 import type { Edge } from "@vue-flow/core";
 import { computed, type Ref } from "vue";
 import { inViewpoint } from "../../../packages/core/src/editor.js";
@@ -88,7 +89,7 @@ export function useDiagramRendering(
               !inViewpoint(renderView.value, e.type)) ||
             (renderView.value.presentation?.enabled &&
               renderView.value.presentation.mutedValues?.includes(
-                e?.properties[renderView.value.presentation.property] ?? "",
+                propertyText(e?.properties[renderView.value.presentation.property]),
               ))
               ? 0.35
               : 1,
@@ -99,22 +100,29 @@ export function useDiagramRendering(
           ...base.data,
           connectingElements: connectMode.value,
           singleSelected: store.selected.length === 1,
-          quickChoices: e ? () => quickAddChoices(store.model, e) : undefined,
+          quickChoices: e
+            ? () => quickAddChoices(store.model, e, store.view.family)
+            : undefined,
           canQuickConnect:
             !!e &&
             isConnectableType(e.type) &&
             !connectMode.value &&
+            !pendingConnection.value &&
             !portEditing.value,
           primary: store.selected.length > 1 && store.selected[0] === n.id,
           editPorts: portEditing.value && store.selected.includes(n.id),
           minimumWidth: Math.max(
-            /Junction$/.test(e?.type ?? "") ? 24 : 100,
+            /Junction$|^UML\./.test(e?.type ?? "") ? 24 : 100,
             ...(projection.value.children.get(n.id) ?? []).map(
               (c) => c.x + c.width + 24,
             ),
           ),
           minimumHeight: Math.max(
-            /Junction$/.test(e?.type ?? "") ? 24 : 50,
+            /Junction$/.test(e?.type ?? "")
+              ? 24
+              : /^UML\./.test(e?.type ?? "")
+                ? 16
+                : 50,
             ...(projection.value.children.get(n.id) ?? []).map(
               (c) => c.y + c.height + 24,
             ),

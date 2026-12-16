@@ -1,3 +1,7 @@
+import {
+  compileDiagramPatch,
+  type DiagramPatch,
+} from "../../../packages/core/src/agent-diagram.js";
 import type { Model } from "../../../packages/core/src/model.js";
 import type { ProcessingRequest } from "../../../packages/processing/src/index.js";
 import {
@@ -64,5 +68,28 @@ export function projectService(
         { actor, payload: commands },
       );
     },
+  };
+}
+
+/** The preview and persisted paths use the same validated, routed candidate. */
+export async function prepareDiagram(
+  model: Model,
+  diagram: DiagramPatch,
+  layout = false,
+) {
+  const commands = compileDiagramPatch(model, diagram);
+  if (layout) {
+    const draft = applyCommands(model, commands);
+    const view = await processModel({
+      type: "layout",
+      view: draft.views.find((v) => v.id === diagram.view.id)!,
+      elements: draft.elements,
+      strategy: "archimate",
+    });
+    commands.push({ type: "putView", view });
+  }
+  return {
+    commands,
+    candidate: await processModel({ type: "routeCommands", model, commands }),
   };
 }

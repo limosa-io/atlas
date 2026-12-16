@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { propertyText } from "../../../packages/core/src/schemas.js";
+
 import { computed, ref } from "vue";
 import { useCatalog } from "./catalog-tools";
 import {
@@ -78,7 +80,7 @@ const selected = computed(() => new Set(checked.value));
 const results = computed(() => {
   const q = query.value.toLowerCase();
   const value = (e: Element, k: string) =>
-    k === "name" ? label(e) : k === "type" ? e.type : (e.properties[k] ?? "");
+    k === "name" ? label(e) : k === "type" ? e.type : (propertyText(e.properties[k]));
   return records.value
     .filter(
       (e) =>
@@ -134,7 +136,7 @@ async function edit(e: Element, k: string, event: Event) {
         ? label(e)
         : k === ":documentation"
           ? (e.documentation.en ?? "")
-          : (e.properties[k] ?? "");
+          : (propertyText(e.properties[k]));
 }
 function change(e: Element, k: string, value: string) {
   const item = plain(e);
@@ -204,7 +206,7 @@ function exportRows(excel: boolean) {
         label(e),
         e.documentation.en ?? "",
         ...(relation.value ? [String(e.source), String(e.target)] : []),
-        ...keys.map((k) => e.properties[k] ?? ""),
+        ...keys.map((k) => propertyText(e.properties[k])),
       ]),
     ],
     excel,
@@ -533,7 +535,7 @@ async function diagram() {
                     v-else
                     :aria-label="k"
                     :type="field(e, k)?.kind === 'Date' ? 'date' : 'text'"
-                    :value="e.properties[k]"
+                    :value="propertyText(e.properties[k])"
                     @change="edit(e, k, $event)"
                   />
                 </td>

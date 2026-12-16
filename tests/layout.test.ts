@@ -145,8 +145,8 @@ it("optionally resets all connection routing without mutating the source", async
     expect(edge.routing?.signature).toBeUndefined();
   }
   expect(kept.connections[2].routing).toMatchObject({
-    mode: "manual",
-    points: [{ x: 40, y: 60 }],
+    mode: "automatic",
+    points: [],
   });
   const reset = await processOperation(
     { type: "layout", view, strategy: "grid", automaticRouting: true },

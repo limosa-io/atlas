@@ -13,7 +13,8 @@ import {
   StickyNote,
   X,
 } from "lucide-vue-next";
-import { computed, ref } from "vue";
+import { languageForView } from "../../../packages/core/src/languages.js";
+import { computed, ref, watch } from "vue";
 import { inViewpoint } from "../../../packages/core/src/editor.js";
 import ConceptIcon from "../../../packages/diagram/src/ConceptIcon.vue";
 import {
@@ -67,14 +68,55 @@ const filtered = computed(() =>
       `${label(e)} ${e.type}`.toLowerCase().includes(query.value.toLowerCase()),
   ),
 );
-const groupElements = computed(() =>
-  Object.keys(layers)
-    .map((layer) => ({
-      layer,
-      elements: filtered.value.filter((e) => layerOf(e.type) === layer),
-    }))
-    .filter((g) => g.elements.length),
+const paletteLayers = computed<Record<string, readonly string[]>>(() =>
+  store.view.notation && store.view.notation !== "archimate"
+    ? {
+        [store.view.family ?? "Types"]: languageForView(store.view).palette(
+          store.view.family,
+        ),
+      }
+    : layers,
 );
+const matchingViews = computed(() => {
+  const value =
+    tab.value === "model" && !store.bpmn
+      ? query.value.trim().toLowerCase()
+      : "";
+  const matches = (text: string) =>
+    !value || text.toLowerCase().includes(value);
+  return {
+    views: store.model.views.filter((v) =>
+      matches([label(v), v.notation ?? "Archimate", v.family].join(" ")),
+    ),
+    documents: store.model.references?.filter(
+      (r) =>
+        ["bpmn", "dmn"].includes(r.format) && matches(r.name + " " + r.format),
+    ),
+  };
+});
+// Keep the full index searchable without mounting thousands of SVG icons.
+const pageSize = 60;
+const limits = ref<Record<string, number>>({});
+watch(
+  [query, layerFilter, typeFilter, propertyFilter, () => store.model.id],
+  () => (limits.value = {}),
+);
+const groupElements = computed(() => {
+  const grouped = new Map<string, typeof filtered.value>(
+    Object.keys(layers).map((k) => [k, []]),
+  );
+  for (const e of filtered.value) {
+    const key = layerOf(e.type);
+    grouped.get(key)!.push(e);
+  }
+  return [...grouped]
+    .filter(([, items]) => items.length)
+    .map(([layer, items]) => ({
+      layer,
+      total: items.length,
+      elements: items.slice(0, limits.value[layer] ?? pageSize),
+    }));
+});
 function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
   if (!event.dataTransfer) return;
   event.dataTransfer.setData(
@@ -136,7 +178,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
     </div>
     <div class="workspace-views">
       <div
-        v-for="v in store.model.views"
+        v-for="v in matchingViews.views"
         :key="v.id"
         class="view-row"
         :class="{ active: !store.bpmn && store.view.id === v.id }"
@@ -153,7 +195,9 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
           "
         >
           <LayoutGrid :size="15" /><span>{{ label(v) }}</span
-          ><span class="count">{{ v.nodes.length }}</span>
+          ><span class="count"
+            >{{ v.notation?.toUpperCase() }} {{ v.nodes.length }}</span
+          >
         </button>
         <button
           class="icon-button"
@@ -168,7 +212,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
         </button>
       </div>
       <div
-        v-for="r in store.model.references?.filter((r) => r.format === 'bpmn')"
+        v-for="r in matchingViews.documents"
         :key="'bpmn-' + r.id"
         class="view-row"
         :class="{ active: store.bpmn?.id === r.id }"
@@ -183,7 +227,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
           "
         >
           <Workflow :size="15" /><span>{{ r.name }}</span
-          ><span class="count">BPMN</span>
+          ><span class="count">{{ r.format.toUpperCase() }}</span>
         </button>
         <button
           class="icon-button"
@@ -214,7 +258,9 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
         <Search :size="15" /><input
           v-model="query"
           aria-label="Search elements"
-          placeholder="Find an element…"
+          :placeholder="
+            tab === 'model' ? 'Find elements or diagrams…' : 'Find an element…'
+          "
         />
       </div>
       <div v-if="tab === 'model'" class="filters">
@@ -251,7 +297,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
             <span
               class="layer-dot"
               :style="{ background: layerColors[g.layer] }"
-            />{{ g.layer }}<span>{{ g.elements.length }}</span>
+            />{{ g.layer }}<span>{{ g.total }}</span>
           </h3>
           <div
             @contextmenu="openContext($event, { kind: 'element', id: e.id })"
@@ -293,6 +339,15 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
               <Plus :size="14" />
             </button>
           </div>
+          <button
+            v-if="g.total > g.elements.length"
+            @click="limits[g.layer] = g.elements.length + pageSize"
+          >
+            Show more {{ g.layer }} elements ({{
+              g.total - g.elements.length
+            }}
+            remaining)
+          </button>
         </section>
         <p v-if="!filtered.length" class="empty">
           No elements match these filters.
@@ -307,9 +362,9 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
           }}
         </p>
         <details
-          v-for="(types, layer) in layers"
+          v-for="(types, layer) in paletteLayers"
           :key="layer"
-          :open="layer === 'Business' || !!query"
+          :open="!!store.view.notation || layer === 'Business' || !!query"
         >
           <summary>
             <span
@@ -335,7 +390,7 @@ function startPaletteDrag(event: DragEvent, type: string, elementId?: string) {
             @dragend="paletteDragging = false"
           >
             <ConceptIcon class="palette-concept-icon" :type="type" width="28" />
-            <span>{{ humanize(type) }}</span>
+            <span>{{ humanize(type.split(".").pop()!) }}</span>
           </button>
         </details>
         <div class="note-actions">

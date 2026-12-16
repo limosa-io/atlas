@@ -1,3 +1,4 @@
+import { propertyText } from "../../core/src/schemas.js";
 import {
   hiddenNodes,
   presentationLegend,
@@ -53,11 +54,12 @@ export function viewDrawing(model: Model, view: View, tight = false) {
       viewRef: n.viewRef ?? e?.detailViewId,
       style: presentationStyle(model, view, n),
       concept: e?.type,
+      properties: e?.properties,
       label: e ? label(e) + (extra ? "\n" + extra : "") : n.label,
       container: containers.has(n.id),
       muted:
         rule?.enabled &&
-        rule.mutedValues?.includes(e?.properties[rule.property] ?? ""),
+        rule.mutedValues?.includes(propertyText(e?.properties[rule.property])),
     };
   });
   const textBounds = figures.map((n) => {

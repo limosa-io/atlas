@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { languageForView } from "../../../packages/core/src/languages.js";
 import { computed, ref, watch, onMounted, nextTick } from "vue";
 import { Check, ChevronRight, Search, ArrowLeftRight } from "lucide-vue-next";
 import {
@@ -124,10 +125,18 @@ watch(mode, () => {
   error.value = "";
 });
 const palette = computed(() =>
-  Object.entries(layers)
+  Object.entries(
+    store.view.notation
+      ? {
+          [store.view.family ?? "Types"]: languageForView(store.view).palette(
+            store.view.family,
+          ),
+        }
+      : layers,
+  )
     .map(([layer, types]) => ({
       layer,
-      types: types.filter((t) =>
+      types: types.filter((t: string) =>
         `${humanize(t)} ${layer}`
           .toLowerCase()
           .includes(query.value.toLowerCase().trim()),

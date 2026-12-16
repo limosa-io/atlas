@@ -16,12 +16,13 @@ Start modeling immediately, without an account. Keep projects local, or save the
 
 Use the [model inventory](docs/model-inventory.md) to edit typed properties, organize folders, review a relationship matrix, build roadmaps and compare updated files.
 
-- Import Exchange XML, Archi models, BlueDolphin ZIPs, Bizzdesign packages, Sparx native XML or Atlas JSON. Try experimental Sparx SQLite and LeanIX Excel imports. See [format limits](docs/compatibility.md). Select **Don’t show me next time** and then **Choose file…** to skip the format guide in this browser. You can still review each model before opening it.
+- Import Exchange XML, Archi models, BlueDolphin ZIPs, Bizzdesign packages, Sparx native XML or Atlas JSON. Atlas JSON and Atlas migration ZIP files require version 3. Try experimental Sparx SQLite and LeanIX Excel imports. See [format limits](docs/compatibility.md). Select **Don’t show me next time** and then **Choose file…** to skip the format guide in this browser. You can still review each model before opening it.
 - Build views from shared elements and relationships. Rename an element once and update its occurrences across views.
 - Connect elements with guided ArchiMate relationship choices and identify modeling issues with built-in diagnostics.
 - Arrange diagrams with automatic layout, editable connector routes, grouping, nesting, notes and images.
 - Use undo/redo, copy/paste, duplication, keyboard controls and presentation options.
-- Export exchange XML, native Archi models, PowerPoint slides, SVG/PNG diagrams and Editor JSON backups.
+- Add [UML, generic and DMN views](docs/multi-notation.md) alongside ArchiMate and BPMN.
+- Export exchange XML, native Archi models, PowerPoint, HTML, PDF, SVG/PNG and Editor JSON backups. [BizzDesign native export](docs/bizzdesign.md) is experimental.
 - Reopen local projects from browser storage, or explicitly upload them for cloud storage and scoped MCP access.
 
 Explore [current features](docs/editor-feature-status.md), [format compatibility](docs/compatibility.md) and [coverage](docs/coverage.md).

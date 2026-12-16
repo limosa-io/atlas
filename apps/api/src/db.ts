@@ -1,8 +1,9 @@
+import { readProject } from "../../../packages/adapters/src/project.js";
 import Database from "better-sqlite3";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { modelSchema, type Model } from "../../../packages/core/src/model.js";
+import { type Model } from "../../../packages/core/src/model.js";
 import type { ProjectSnapshot } from "../../../packages/core/src/project.js";
 export interface MutationMetadata {
   actor: string;
@@ -54,7 +55,7 @@ export function repository(
       .get(id, owner) as
       (Omit<ProjectSnapshot, "model"> & { model: string }) | undefined;
     if (!row) throw new RepositoryError(404, "not-found", "Project not found.");
-    return { ...row, model: JSON.parse(row.model) };
+    return { ...row, model: readProject(JSON.parse(row.model)) };
   };
   const saveVersion = (
     projectId: string,
@@ -75,7 +76,7 @@ export function repository(
       insert.run(projectId, name, Buffer.from(data, "base64"));
   };
   const create = (owner: string, input: unknown) => {
-    const model = modelSchema.parse(input),
+    const model = readProject(input),
       id = randomUUID(),
       json = JSON.stringify(model),
       now = Date.now();
@@ -107,7 +108,7 @@ export function repository(
           "revision-conflict",
           "A newer revision exists. Reload it or save your work as a copy.",
         );
-      const model = modelSchema.parse(input),
+      const model = readProject(input),
         json = JSON.stringify(model),
         now = Date.now();
       const result = db
@@ -144,7 +145,7 @@ export function repository(
     list: (owner: string) =>
       db
         .prepare(
-          "SELECT id, name, revision, updated FROM projects WHERE owner_id=? ORDER BY updated DESC",
+          "SELECT id, name, revision, updated FROM projects WHERE owner_id=? AND json_extract(model, '$.projectVersion')=3 ORDER BY updated DESC",
         )
         .all(owner) as Omit<ProjectSnapshot, "model" | "owner_id">[],
     delete: (owner: string, id: string, revision: number) => {

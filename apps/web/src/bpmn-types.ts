@@ -1,20 +1,9 @@
-export const bpmnTypes = [
-  ["Task", "Task", "task"],
-  ["ExclusiveGateway", "Exclusive gateway", "gateway-xor"],
-  ["ParallelGateway", "Parallel gateway", "gateway-parallel"],
-  ["InclusiveGateway", "Inclusive gateway", "gateway-or"],
-  ["EndEvent", "End event", "end-event-none"],
-  ["StartEvent", "Start event", "start-event-none"],
-  ["IntermediateThrowEvent", "Intermediate event", "intermediate-event-none"],
-  ["UserTask", "User task", "user-task"],
-  ["ServiceTask", "Service task", "service-task"],
-  ["ManualTask", "Manual task", "manual-task"],
-  ["ReceiveTask", "Receive task", "receive-task"],
-  ["SendTask", "Send task", "send-task"],
-  ["BusinessRuleTask", "Business rule task", "business-rule-task"],
-  ["ScriptTask", "Script task", "script-task"],
-].map(([type, name, icon]) => ({
-  id: "bpmn:" + type,
-  name,
-  icon: "bpmn-icon-" + icon,
+import { languages } from "../../../packages/core/src/languages";
+export const bpmnTypes = languages.bpmn.palette().map((id) => ({
+  id,
+  name: id
+    .slice(5)
+    .replace("ThrowEvent", "Event")
+    .replace(/[a-z][A-Z]/g, (p) => p[0] + " " + p[1].toLowerCase()),
+  icon: id.endsWith("Gateway") ? "◇" : id.endsWith("Event") ? "○" : "▢",
 }));

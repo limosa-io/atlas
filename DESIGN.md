@@ -195,6 +195,8 @@ Persistent panes use white surfaces and dividing borders. Dialogs use a dimmed o
 
 Nodes combine a concept icon, name and type label. Selection adds the shared teal outline and resize handles; connection handles appear on opposing sides. Edges use muted strokes, becoming thicker teal when selected. Relationship kinds determine dashed strokes and markers; do not interpret this rendering as verified formal notation conformance.
 
+The Properties inspector groups fields under section headings with full-width dividers. Labels sit 4px above their fields, with 12px between fields. Each checkbox and its clickable caption share one row. With no selection, view settings and canvas options come first. For elements, keep model details separate from position, appearance and nesting in the current view. For connections, distinguish model endpoints from visual attachments and routing points.
+
 Empty canvas and inspector states explain the next action. Error banners use alert semantics; notices use status semantics. Busy text appears in the desktop footer or compact header. Local recovery and cloud state remain visible in the header and relevant dialogs. No standalone chip component is currently implemented.
 
 ## Do's and Don'ts

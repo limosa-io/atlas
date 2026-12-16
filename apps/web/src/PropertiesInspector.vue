@@ -1,15 +1,20 @@
 <script setup lang="ts">
+import { propertyText } from "../../../packages/core/src/schemas.js";
+
 import {
   Activity,
   AlignHorizontalJustifyStart,
   Copy,
   LayoutGrid,
-  MousePointer2,
   Plus,
   Trash2,
   X,
 } from "lucide-vue-next";
 import { computed, onBeforeUnmount, ref, watch } from "vue";
+import {
+  languageForView,
+  languageOf,
+} from "../../../packages/core/src/languages.js";
 import { figureStyle } from "../../../packages/diagram/src/notation.js";
 import { reconnectRelationship } from "../../../packages/core/src/commands.js";
 import {
@@ -174,6 +179,40 @@ function setGeometry(key: "x" | "y" | "width" | "height", value: string) {
     return [{ type: "putOccurrence", viewId, node: { ...node, [key]: size } }];
   });
 }
+function moveMessage(offset: number) {
+  const view = plain(store.view),
+    list = view.connections;
+  const index = list.findIndex((c) => c.id === connection.value?.id);
+  let target = index + offset;
+  while (list[target] && list[target].messageY === undefined) target += offset;
+  if (index < 0 || !list[target]) return;
+  [list[index], list[target]] = [list[target], list[index]];
+  void props.apply([{ type: "putView", view }]);
+}
+function editField(field: string, value: string) {
+  const e = selectedElement.value,
+    r = relationship.value;
+  if (e)
+    void props.apply([
+      {
+        type: "putElement",
+        element: {
+          ...plain(e),
+          properties: { ...e.properties, [field]: value },
+        },
+      },
+    ]);
+  else if (r)
+    void props.apply([
+      {
+        type: "putRelationship",
+        relationship: {
+          ...plain(r),
+          properties: { ...r.properties, [field]: value },
+        },
+      },
+    ]);
+}
 async function addProperty() {
   if (!selectedElement.value || !propertyName.value.trim()) return;
   await apply([
@@ -258,6 +297,37 @@ const parentChoices = computed(() =>
           placeholder="Describe this element…"
         />
       </label>
+      <template v-if="selectedElement">
+        <label
+          v-for="field in languageOf(selectedElement.type).fields(
+            selectedElement.type,
+          )"
+          :key="field"
+          >{{ field }}
+          <textarea
+            :value="propertyText(selectedElement.properties[field])"
+            rows="2"
+            @change="
+              editField(field, ($event.target as HTMLTextAreaElement).value)
+            "
+          />
+        </label>
+        <button
+          v-for="doc in store.model.references?.filter(
+            (r) =>
+              r.elementIds.includes(selectedElement!.id) &&
+              ['bpmn', 'dmn'].includes(r.format),
+          )"
+          :key="doc.id"
+          @click="store.openBpmn(doc.id)"
+        >
+          Open {{ doc.name }}
+        </button>
+        <details v-if="conceptHints[selectedElement.type]" class="concept-help">
+          <summary>When to use {{ humanize(selectedElement.type) }}</summary>
+          <p>{{ conceptHints[selectedElement.type] }}</p>
+        </details>
+      </template>
       <details v-if="selectedElement">
         <summary>Detail view</summary>
         <select
@@ -278,7 +348,7 @@ const parentChoices = computed(() =>
       >
         Open linked view
       </button>
-      <h3>In this view</h3>
+      <h3>Position and appearance</h3>
       <div class="geometry">
         <label v-for="key in ['x', 'y', 'width', 'height'] as const" :key="key"
           >{{ humanize(key)
@@ -299,7 +369,9 @@ const parentChoices = computed(() =>
               ...selectedNode,
               concept: selectedElement?.type,
               diagramTheme: store.view.diagramTheme,
-              container: store.view.nodes.some(n => n.parentId === selectedNode!.id),
+              container: store.view.nodes.some(
+                (n) => n.parentId === selectedNode!.id,
+              ),
             }).fill
           "
           @change="
@@ -316,8 +388,31 @@ const parentChoices = computed(() =>
                 },
               },
             ])
-          " /></label
-      ><label
+          "
+      /></label>
+      <div class="inline-actions">
+        <button @click="duplicate"><Copy :size="14" />Duplicate</button
+        ><button @click="remove"><Trash2 :size="14" />Remove from view</button>
+      </div>
+      <button
+        v-if="store.selected.length > 1"
+        @click="
+          apply(
+            store.selected.map((id) => ({
+              type: 'putOccurrence',
+              viewId: store.view.id,
+              node: {
+                ...plain(store.view.nodes.find((n) => n.id === id)!),
+                x: selectedNode!.x,
+              },
+            })),
+          )
+        "
+      >
+        <AlignHorizontalJustifyStart :size="14" />Align left
+      </button>
+      <h3>Nesting</h3>
+      <label
         >Container<select
           :value="selectedNode.parentId ?? ''"
           @change="
@@ -345,7 +440,7 @@ const parentChoices = computed(() =>
           Move out of container
         </button>
       </template>
-      <label class="nesting-toggle"
+      <label
         ><input type="checkbox" v-model="showNestingLines" /> Show nested
         relationship lines</label
       >
@@ -379,27 +474,7 @@ const parentChoices = computed(() =>
         </button>
         <p class="muted">Keeps its objects and model relationships.</p>
       </template>
-      <div class="inline-actions">
-        <button @click="duplicate"><Copy :size="14" />Duplicate</button
-        ><button @click="remove"><Trash2 :size="14" />Remove from view</button>
-      </div>
-      <button
-        v-if="store.selected.length > 1"
-        @click="
-          apply(
-            store.selected.map((id) => ({
-              type: 'putOccurrence',
-              viewId: store.view.id,
-              node: {
-                ...plain(store.view.nodes.find((n) => n.id === id)!),
-                x: selectedNode!.x,
-              },
-            })),
-          )
-        "
-      >
-        <AlignHorizontalJustifyStart :size="14" />Align left
-      </button>
+      <h3 v-if="selectedElement">Connections</h3>
       <PortInspector
         v-if="selectedElement"
         :view="store.view"
@@ -408,14 +483,7 @@ const parentChoices = computed(() =>
         @edit="portEditing = $event"
         @change="apply"
       />
-      <template v-if="selectedElement"
-        ><details
-          v-if="conceptHints[selectedElement.type]"
-          class="concept-help"
-        >
-          <summary>When to use {{ humanize(selectedElement.type) }}</summary>
-          <p>{{ conceptHints[selectedElement.type] }}</p>
-        </details>
+      <template v-if="selectedElement">
         <button @click="emit('createConnected', selectedNode.id)">
           Create connected element…
         </button>
@@ -428,17 +496,13 @@ const parentChoices = computed(() =>
         >
           <span>{{ key }}</span><span>{{ value }}</span>
         </div>
-        <label class="sr-only" for="property-key">Property name</label
-        ><input
-          id="property-key"
-          v-model="propertyName"
-          placeholder="Property name"
-        /><label class="sr-only" for="property-value">Property value</label
-        ><input
-          id="property-value"
-          v-model="propertyValue"
-          placeholder="Value"
-        /><button @click="addProperty" :disabled="!propertyName.trim()">
+        <label
+          >Property name<input id="property-key" v-model="propertyName"
+        /></label>
+        <label
+          >Property value<input id="property-value" v-model="propertyValue"
+        /></label>
+        <button @click="addProperty" :disabled="!propertyName.trim()">
           <Plus :size="14" />Add property
         </button>
         <h3>
@@ -490,16 +554,20 @@ const parentChoices = computed(() =>
     /></template>
     <template v-else-if="connection && relationship"
       ><h3>{{ humanize(relationship.type) }}</h3>
-      <button @click="emit('dialog', 'relations')">
-        Edit relationship properties
-      </button>
-      <button @click="inspector = false">
-        Move connection points on canvas
-      </button>
-      <p class="muted">
-        Drag a round endpoint handle to a component edge, or click the handle
-        then choose a point. Escape cancels the move.
-      </p>
+      <div v-if="connection.messageY !== undefined" class="inline-actions">
+        <button @click="moveMessage(-1)">Earlier</button
+        ><button @click="moveMessage(1)">Later</button>
+      </div>
+      <label
+        >Relationship label<input
+          :value="label(relationship)"
+          @input="
+            previewRelationshipLabel(($event.target as HTMLInputElement).value)
+          "
+          @change="
+            commitRelationshipLabel(($event.target as HTMLInputElement).value)
+          "
+      /></label>
       <label
         >Relationship type<select
           :value="relationship.type"
@@ -529,6 +597,14 @@ const parentChoices = computed(() =>
           </option>
         </select></label
       >
+      <label
+        v-for="field in languageForView(store.view).fields(relationship.type)"
+        :key="field"
+        >{{ field
+        }}<input
+          :value="relationship.properties[field]"
+          @change="editField(field, ($event.target as HTMLInputElement).value)"
+      /></label>
       <label v-if="relationship.type === 'Access'"
         >Access mode<select
           :value="relationship.accessType ?? 'Access'"
@@ -583,6 +659,10 @@ const parentChoices = computed(() =>
           "
           placeholder="+, ++, −, or a description"
       /></label>
+      <button @click="emit('dialog', 'relations')">
+        Edit relationship properties
+      </button>
+      <h3>Endpoints</h3>
       <label
         >Source element<select
           :value="relationship.source"
@@ -634,16 +714,13 @@ const parentChoices = computed(() =>
         are removed from those views.
       </p>
 
-      <label
-        >Relationship label<input
-          :value="label(relationship)"
-          @input="
-            previewRelationshipLabel(($event.target as HTMLInputElement).value)
-          "
-          @change="
-            commitRelationshipLabel(($event.target as HTMLInputElement).value)
-          "
-      /></label>
+      <button @click="inspector = false">
+        Move connection points on canvas
+      </button>
+      <p class="muted">
+        Drag a round endpoint handle to a component edge, or click the handle
+        then choose a point. Escape cancels the move.
+      </p>
       <RoutingInspector
         v-model:preserve-points="preservePoints"
         @reroute="reroute(preservePoints, connection!.id)"
@@ -654,16 +731,50 @@ const parentChoices = computed(() =>
         @delete="emit('dialog', 'delete-relationship')"
       />
     </template>
-    <template v-else
-      ><div class="inspector-empty">
-        <MousePointer2 :size="28" />
-        <h3>Select an element</h3>
-        <p>
-          Inspect its details, change its appearance, and see where it is used.
-        </p>
-      </div>
-      <div class="model-summary">
-        <h3>View settings</h3>
+    <template v-else>
+      <h3>View settings</h3>
+      <p class="muted">Select an element or a line to edit its properties.</p>
+      <label
+        >View name<input
+          :value="label(store.view)"
+          @change="
+            apply([
+              {
+                type: 'putView',
+                view: {
+                  ...plain(store.view),
+                  labels: {
+                    ...store.view.labels,
+                    en: ($event.target as HTMLInputElement).value,
+                  },
+                },
+              },
+            ])
+          " /></label
+      ><label
+        >Viewpoint<input
+          :value="store.view.viewpoint"
+          @change="
+            apply([
+              {
+                type: 'putView',
+                view: {
+                  ...plain(store.view),
+                  viewpoint: ($event.target as HTMLInputElement).value,
+                },
+              },
+            ])
+          "
+      /></label>
+      <button
+        :disabled="store.model.views.length === 1"
+        class="danger quiet"
+        @click="emit('dialog', 'delete-view')"
+      >
+        Delete view…
+      </button>
+      <h3>Canvas</h3>
+      <div>
         <label class="check-label"
           ><input type="checkbox" v-model="snapToGrid" />Snap to grid</label
         >
@@ -671,79 +782,42 @@ const parentChoices = computed(() =>
           <input
             type="checkbox"
             :checked="store.view.diagramTheme === 'presentation'"
-            @change="apply([{
-              type: 'setDiagramTheme',
-              viewId: store.view.id,
-              theme: ($event.target as HTMLInputElement).checked ? 'presentation' : 'standard'
-            }])"
+            @change="
+              apply([
+                {
+                  type: 'setDiagramTheme',
+                  viewId: store.view.id,
+                  theme: ($event.target as HTMLInputElement).checked
+                    ? 'presentation'
+                    : 'standard',
+                },
+              ])
+            "
           />Use presentation theme
         </label>
-        <label
-          >View name<input
-            :value="label(store.view)"
-            @change="
-              apply([
-                {
-                  type: 'putView',
-                  view: {
-                    ...plain(store.view),
-                    labels: {
-                      ...store.view.labels,
-                      en: ($event.target as HTMLInputElement).value,
-                    },
-                  },
-                },
-              ])
-            " /></label
-        ><label
-          >Viewpoint<input
-            :value="store.view.viewpoint"
-            @change="
-              apply([
-                {
-                  type: 'putView',
-                  view: {
-                    ...plain(store.view),
-                    viewpoint: ($event.target as HTMLInputElement).value,
-                  },
-                },
-              ])
-            " /></label
-        ><button
-          :disabled="store.model.views.length === 1"
-          class="danger quiet"
-          @click="emit('dialog', 'delete-view')"
-        >
-          Delete view…
-        </button>
-        <h3>Model overview</h3>
-        <dl>
-          <div>
-            <dt>Elements</dt>
-            <dd>{{ store.model.elements.length }}</dd>
-          </div>
-          <div>
-            <dt>Relationships</dt>
-            <dd>{{ store.model.relationships.length }}</dd>
-          </div>
-          <div>
-            <dt>Views</dt>
-            <dd>{{ store.model.views.length }}</dd>
-          </div>
-          <div>
-            <dt>Language target</dt>
-            <dd>ArchiMate 3.2</dd>
-          </div>
-        </dl>
-        <ViewpointGuide
-          :model="store.model"
-          :view="store.view"
-          @change="apply"
-        />
-        <button @click="analysis()">
-          <Activity :size="15" />Analyze model
-        </button>
       </div>
+      <h3>Viewpoint guide</h3>
+      <ViewpointGuide :model="store.model" :view="store.view" @change="apply" />
+      <h3>Model overview</h3>
+      <dl>
+        <div>
+          <dt>Elements</dt>
+          <dd>{{ store.model.elements.length }}</dd>
+        </div>
+        <div>
+          <dt>Relationships</dt>
+          <dd>{{ store.model.relationships.length }}</dd>
+        </div>
+        <div>
+          <dt>Views</dt>
+          <dd>{{ store.model.views.length }}</dd>
+        </div>
+        <div>
+          <dt>Language target</dt>
+          <dd>ArchiMate 3.2</dd>
+        </div>
+      </dl>
+      <button @click="analysis()"><Activity :size="15" />Analyze model</button>
       <p class="verification-note">
         Connections follow the ArchiMate 3.2 type matrix and junction rules.
         Imported relationships remain intact; use Analyze to check them.

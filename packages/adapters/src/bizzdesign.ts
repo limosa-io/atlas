@@ -1,8 +1,13 @@
+import { nativeLanguage, selectableModels } from "./native-selection.js";
+import { documentType } from "./native-documents.js";
+import { extraTypes, umlFamilies } from "../../core/src/languages.js";
 import { SaxesParser } from "saxes";
 import { guidance } from "./detect.js";
 const base = "http://www.bizzdesign.com/metamodels/";
 import { emptyModel, layers, relationshipTypes } from "../../core/src/model.js";
-type RecordEntry = {
+export type RecordEntry = {
+  notation?: string;
+  values?: Record<string, string>;
   modelId?: string;
   archimate?: boolean;
   id: string;
@@ -23,12 +28,14 @@ export function inspectNative(input: Uint8Array) {
     models: RecordEntry[] = [],
     diagrams: RecordEntry[] = [],
     objects: RecordEntry[] = [],
+    custom: RecordEntry[] = [],
     relationships: RecordEntry[] = [],
     occurrences: RecordEntry[] = [],
     references: RecordEntry[] = [];
   const stack: {
     entry?: RecordEntry;
     label?: RecordEntry;
+    value?: string;
     package?: boolean;
   }[] = [];
   const parser = new SaxesParser({ xmlns: true });
@@ -72,6 +79,14 @@ export function inspectNative(input: Uint8Array) {
       frame.entry
     )
       frame.label = frame.entry;
+    if (
+      local === "MM_Value" &&
+      a.name &&
+      frame.entry &&
+      a.name.value !== "nm" &&
+      ["string", "rtf", "long", "boolean"].includes(a.type?.value ?? "string")
+    )
+      frame.value = a.name.value;
     if (local === "MM_Rect" && frame.entry) frame.entry.rect = attrs();
     if (local === "MM_Color" && frame.entry)
       (frame.entry.colors ??= []).push(attrs());
@@ -81,19 +96,36 @@ export function inspectNative(input: Uint8Array) {
     let list: RecordEntry[] | undefined;
     if (local.endsWith("MM_Model")) {
       list = models;
-      if (uri !== base + "ArchiMate3.0" && uri !== base + "UML")
+      if (
+        !["ArchiMate3.0", "UML", "DMN", "BPMN"].includes(uri.slice(base.length))
+      )
         unsupported.add(uri.slice(base.length));
     } else if (uri === base + "MM_Diagram") {
       if (local === "MM_Diagram") list = diagrams;
       if (["MM_Node", "MM_DirectedRel"].includes(local)) list = occurrences;
-    } else if (uri === base + "ArchiMate3.0" || uri === base + "UML") {
+    } else if (
+      ["ArchiMate3.0", "UML", "DMN", "BPMN"].includes(uri.slice(base.length))
+    ) {
       if (a.from && a.to) list = relationships;
       else if (a.to && local.endsWith("Ref")) list = references;
       else if (!a.name) list = objects;
     }
+    // A foreign metamodel can still expose native graphic references. Keep
+    // its records separate from recognized semantic objects.
+    if (
+      !list &&
+      !isPackage &&
+      parent?.entry?.modelId &&
+      unsupported.has(uri.slice(base.length))
+    ) {
+      if (a.to && local.endsWith("Ref")) list = references;
+      else if (a.from && a.to) list = relationships;
+      else if (!a.name) list = custom;
+    }
     if (!list && !isPackage) return;
     if (
-      objects.length +
+      custom.length +
+        objects.length +
         relationships.length +
         references.length +
         occurrences.length +
@@ -103,6 +135,7 @@ export function inspectNative(input: Uint8Array) {
     )
       fail();
     const entry: RecordEntry = {
+      notation: uri.slice(base.length),
       id: a.id.value,
       type: tag.name,
       archimate: uri === base + "ArchiMate3.0",
@@ -121,7 +154,11 @@ export function inspectNative(input: Uint8Array) {
     frame.entry = entry;
   });
   parser.on("text", (text) => {
-    const e = stack.at(-1)?.label;
+    const frame = stack.at(-1);
+    if (frame?.entry && frame.value && text.length < 100000) {
+      (frame.entry.values ??= Object.create(null))[frame.value] = text;
+    }
+    const e = frame?.label;
     if (e && !e.name) e.name = text.trim();
   });
   parser.on("closetag", () => {
@@ -134,7 +171,7 @@ export function inspectNative(input: Uint8Array) {
     );
   parser.write(decoder.decode()).close();
   if (!pkg) throw Error("Missing Bizzdesign model package. " + guidance);
-  const labels = new Map(objects.map((o) => [o.id, o.name]));
+  const labels = new Map([...objects, ...custom].map((o) => [o.id, o.name]));
   const targets = new Map(references.map((o) => [o.id, o.attributes.to]));
   const byId = new Map(diagrams.map((o) => [o.id, o]));
   for (const o of occurrences) {
@@ -152,6 +189,7 @@ export function inspectNative(input: Uint8Array) {
     models,
     diagrams,
     objects,
+    custom,
     relationships,
     references,
     occurrences,
@@ -162,13 +200,21 @@ export function convertNative(
   inventory: ReturnType<typeof inspectNative>,
   modelId: string,
   issues: string[],
+  mappings: Record<string, string> = {},
 ) {
-  const selected = inventory.models.find(
-    (x) => x.archimate && x.id === modelId,
-  );
-  if (!selected) throw Error("Select an ArchiMate model from this package.");
+  const selected = selectableModels(inventory).find((x) => x.id === modelId);
+  if (!selected) throw Error("Select a supported model from this package.");
+  const uml = selected.notation === "UML",
+    document = selected.notation === "BPMN" || selected.notation === "DMN";
   const m = emptyModel(selected.name || "Bizzdesign model");
   const id = (key: string) => "biz-" + key;
+  const generic = nativeLanguage(selected) === "generic";
+  if (generic)
+    issues.push(
+      "Only diagram objects and their visible connections are converted for " +
+        selected.notation +
+        ". Native updates preserve this model without applying generic edits.",
+    );
   m.id = id(modelId);
   m.views = [];
   m.properties = {
@@ -184,12 +230,24 @@ export function convertNative(
     id: id(r.id),
     type,
     labels: { en: r.name || "" },
-    documentation: {},
-    properties: { "Bizzdesign ID": r.id, "Bizzdesign type": r.type },
+    documentation: r.values?.doc
+      ? { en: r.values.doc.replace(/^\{\\rtf1 (.*)\}$/s, "$1") }
+      : ({} as Record<string, string>),
+    properties: {
+      ...Object.fromEntries(
+        Object.entries(r.values ?? {})
+          .filter(([k]) => k !== "doc")
+          .map(([k, v]) => ["Profile." + k, v]),
+      ),
+      "Bizzdesign ID": r.id,
+      "Bizzdesign type": r.type,
+    },
   });
   const types = new Set<string>(Object.values(layers).flat());
   const aliases = new Map([
     ["CompositeGrouping", "Grouping"],
+    ["CompositeLocation", "Location"],
+    ["IMImplementationEvent", "ImplementationEvent"],
     ["IMPlateau", "Plateau"],
     ["IMWorkpackage", "WorkPackage"],
     ["IMDeliverable", "Deliverable"],
@@ -202,29 +260,81 @@ export function convertNative(
   const elements = new Set<string>(),
     relationships = new Set<string>();
   const skipped = new Set<string>();
-  for (const o of inventory.objects.filter(belongs)) {
+  const records = generic ? inventory.custom : inventory.objects;
+  if (generic) {
+    const visible = new Set(
+      inventory.occurrences
+        .filter(
+          (o) => belongs(o) && o.rect && o.attributes.mm_concept !== "Canvas",
+        )
+        .map((o) => resolve(o.attributes.mm_semanticObject)),
+    );
+    for (const o of records.filter(belongs)) {
+      if (!visible.has(o.id)) continue;
+      const item = common(o, "Generic.Object");
+      m.elements.push({
+        ...item,
+        properties: { ...item.properties, Type: o.type },
+      });
+      elements.add(o.id);
+    }
+  }
+  for (const o of generic ? [] : records.filter(belongs)) {
     const local = o.type.split(":").pop()!,
       type =
-        aliases.get(local) ??
-        (types.has(local)
-          ? local
-          : local.replace(
-              /^(Strategy|Motivation|Technology|Physical)(?=[A-Z])/,
-              "",
-            ));
-    if (!types.has(type)) {
+        selected.archimate &&
+        Object.hasOwn(mappings, o.type) &&
+        types.has(mappings[o.type])
+          ? mappings[o.type]
+          : document
+            ? local
+            : uml
+              ? "UML." + local.replace(/^UML_/, "")
+              : (aliases.get(local) ??
+                (types.has(local)
+                  ? local
+                  : local.replace(
+                      /^(Strategy|Motivation|Technology|Physical)(?=[A-Z])/,
+                      "",
+                    )));
+    if (
+      document
+        ? !documentType(type)
+        : uml
+          ? !extraTypes.has(type)
+          : !types.has(type)
+    ) {
       if (!/(Scheme|View|Folder)$/.test(local)) skipped.add(local);
       continue;
     }
     elements.add(o.id);
     m.elements.push(common(o, type));
   }
+  if (uml) {
+    const members = new Map(m.elements.map((e) => [e.id, e]));
+    for (const o of inventory.objects.filter(belongs)) {
+      const owner = members.get(id(o.parentId ?? ""));
+      if (owner && /UML_(Attribute|Operation)$/.test(o.type)) {
+        const key = o.type.endsWith("Attribute") ? "Attributes" : "Operations";
+        owner.properties[key] = [owner.properties[key], o.name]
+          .filter(Boolean)
+          .join("\n");
+      }
+    }
+  }
   for (const r of inventory.relationships.filter(belongs)) {
     const local = r.type.split(":").pop()!;
-    const type =
-      relationshipTypes.find((t) =>
-        local.replace(/Realisation$/, "Realization").endsWith(t),
-      ) ?? (local.endsWith("Use") ? "Serving" : undefined);
+    const type = generic
+      ? "Association"
+      : document
+        ? documentType(local)
+          ? local
+          : undefined
+        : uml
+          ? local.replace(/^UML_/, "")
+          : (relationshipTypes.find((t) =>
+              local.replace(/Realisation$/, "Realization").endsWith(t),
+            ) ?? (local.endsWith("Use") ? "Serving" : undefined));
     const source = resolve(r.attributes.from),
       target = resolve(r.attributes.to);
     if (!type || !elements.has(source) || !elements.has(target)) {
@@ -250,9 +360,7 @@ export function convertNative(
     if (canvas?.attributes.mm_semanticObject)
       targets.set(resolve(canvas.attributes.mm_semanticObject), id(diagram));
   }
-  const entriesById = new Map(
-    inventory.objects.filter(belongs).map((o) => [o.id, o]),
-  );
+  const entriesById = new Map(records.filter(belongs).map((o) => [o.id, o]));
   const nativeFolders = Array.from(entriesById.values()).filter((o) =>
     o.type.endsWith(":AbstractFolder"),
   );
@@ -286,8 +394,16 @@ export function convertNative(
     };
   }
   const scale = (value: string) => Math.round(Number(value) / 3);
+  const byRelationship = new Map(m.relationships.map((r) => [r.id, r]));
   for (const d of inventory.diagrams.filter(belongs)) {
-    const entries = grouped.get(d.id) ?? [];
+    const entries = (grouped.get(d.id) ?? []).filter(
+      (o) =>
+        !uml || !/^UML_(Attribute|Operation)$/.test(o.attributes.mm_concept),
+    );
+    const canvas = entries.find((o) => o.attributes.mm_concept === "Canvas");
+    const semantic = entriesById.get(
+      resolve(canvas?.attributes.mm_semanticObject ?? ""),
+    );
     const nodes = new Set(
       entries
         .filter((o) => o.rect && o.attributes.mm_concept !== "Canvas")
@@ -295,6 +411,23 @@ export function convertNative(
     );
     const v: (typeof m.views)[number] = {
       id: id(d.id),
+      ...(generic
+        ? {
+            notation: "generic" as const,
+            family:
+              selected.notation === "BMC" ? "Business model canvas" : "Custom",
+          }
+        : uml
+          ? {
+              notation: "uml",
+              family:
+                Object.keys(umlFamilies).find((f) =>
+                  semantic?.type
+                    .toLowerCase()
+                    .includes(f.replaceAll(" ", "").toLowerCase() + "diagram"),
+                ) ?? "Class",
+            }
+          : {}),
       labels: { en: d.name || "Diagram " + d.id },
       documentation: {},
       viewpoint: "",
@@ -339,6 +472,10 @@ export function convertNative(
           continue;
         }
         const relationshipId = relationships.has(key) ? id(key) : undefined;
+        const bendpoints = (o.points ?? []).map((p) => ({
+          x: scale(p.mm_x),
+          y: scale(p.mm_y),
+        }));
         v.connections.push({
           id: id(o.id),
           source: id(a.mm_from),
@@ -346,17 +483,43 @@ export function convertNative(
           kind: relationshipId ? "relationship" : "annotation",
           relationshipId,
           label: o.name,
-          bendpoints: (o.points ?? []).map((p) => ({
-            x: scale(p.mm_x),
-            y: scale(p.mm_y),
-          })),
+          bendpoints,
+          routing: bendpoints.length
+            ? {
+                mode: "manual",
+                style: "orthogonal",
+                points: bendpoints.map((p, i) => ({
+                  ...p,
+                  id: `imported-${i}`,
+                })),
+              }
+            : undefined,
           style,
         });
       }
     }
+    const occurrences = new Map(v.nodes.map((n) => [n.id, n.elementId]));
+    for (const line of v.connections) {
+      const rel =
+        line.relationshipId && byRelationship.get(line.relationshipId);
+      if (
+        !rel ||
+        (occurrences.get(line.source) === rel.source &&
+          occurrences.get(line.target) === rel.target)
+      )
+        continue;
+      issues.push(
+        line.id +
+          " kept as an annotation because its visual endpoints differ from " +
+          rel.id +
+          ".",
+      );
+      line.kind = "annotation";
+      delete line.relationshipId;
+    }
     m.views.push(v);
   }
-  if (!elements.size && !m.views.some((v) => v.nodes.length))
+  if (!elements.size && !m.views.length)
     throw Error("This model has no convertible ArchiMate content.");
   if (skipped.size)
     issues.push(

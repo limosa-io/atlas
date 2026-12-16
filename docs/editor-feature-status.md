@@ -103,11 +103,19 @@ On 2026-12-09, `npm test` passed 71 tests and `npm run test:browser` passed
 `npm run build` passed TypeScript checks and the web, server and MCP builds.
 Desktop and mobile screenshots were inspected; the editing panel fits both viewports.
 
-The [repeatable Chromium benchmark](editor-benchmark.json) measured 50, 300 and
-1,000 visible nodes with 91, 581 and 1,967 connections. Initial renders took
-233 ms, 1,240 ms and 4,687 ms; a geometry edit including routing/rendering took
-168 ms, 626 ms and 3,663 ms. This local development-server measurement is not a
-production SLA; dense 1,000-node editing still has noticeable latency.
+The [Chromium benchmark](editor-benchmark.json) compares the working tree before
+and after the diagram refactor. Each timing comes from one local run in
+milliseconds. The edit includes routing and rendering.
+
+| Visible nodes | Connections | Render before | Render after | Edit before | Edit after |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 50 | 91 | 378 | 217 | 411 | 314 |
+| 300 | 581 | 3,059 | 1,550 | 1,120 | 869 |
+| 1,000 | 1,967 | 14,898 | 9,076 | 4,905 | 4,240 |
+
+Machine load and development-server caching affect these measurements.
+Dense 1,000-node editing still has noticeable latency.
+
 Run `node scripts/benchmark-editor.mjs` with the development server available at
 `http://localhost:5183` to repeat the scenario.
 

@@ -1,3 +1,4 @@
+import { umlFigure } from "./uml.js";
 import { decoration } from "./decorations.js";
 import { wrapText, textFontSize } from "../../core/src/text-sizing.js";
 export { wrapText } from "../../core/src/text-sizing.js";
@@ -112,6 +113,7 @@ function figureBody(data: any, width: number, height: number) {
     kind = data.kind ?? "element";
   const w = Math.max(1, width),
     h = Math.max(1, height);
+  if (concept.startsWith("UML.")) return umlFigure(data, w, h);
   const junction = /^(And|Or)Junction$/.test(concept);
   if (junction)
     return `<circle cx="${w / 2}" cy="${h / 2}" r="${Math.max(1, Math.min(w, h) / 2 - 2)}" fill="${concept === "AndJunction" ? s.stroke : "#ffffff"}" stroke="${s.stroke}" stroke-width="${s.lineWidth}"/>`;

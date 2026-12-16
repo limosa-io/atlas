@@ -163,6 +163,16 @@ are interpretations based on samples. The C226 relationship chapter remained
 inaccessible during this work. The pinned Exchange schemas govern XML ordering.
 
 [Native package inspection and migration](bizzdesign.md) cover sampled
-Bizzdesign XML structures, BPMN modeling and image references. These attachments
-carry no ArchiMate semantics. DMN, native writing and vendor round trips remain
-outside verified coverage.
+Bizzdesign XML structures, BPMN modeling and image references.
+[Multi-notation modeling](multi-notation.md) covers the experimental UML
+and generic editors, decision editing and mixed-project persistence.
+Tests exercise MM_Document 2.0 serialization, internal reimport and exact
+source recovery. No Enterprise Studio release has been verified.
+
+## Project version 3
+
+`tests/project-v3.test.ts` exercises the schema, structured documents, unsupported JSON and ZIP rejection, mixed graph round trips, shared occurrences, invalid containment and references, SQLite version checks, plugin lifecycle, ambiguous archive detection and package boundaries. The browser suites cover recovery from an existing IndexedDB store, process and decision edits, native recovery, local files and the embedded MCP editor. See the [format matrix](compatibility.md#project-version-3-conversion-matrix).
+
+Run `node --expose-gc --import tsx scripts/benchmark-project.ts` for the median of 17 passes on the 1,000-element fixture. The comparison measures schema parsing alone against migration with derived indexes and structural validation. Heap deltas describe allocations at return and can vary with garbage collection. They do not measure peak RSS or compare with an earlier release.
+
+The pinned BIAN benchmark uses a separately supplied archive and checks inspection, unchanged bytes, references and template generation. It does not open Enterprise Studio. Full external-tool behavior, every vendor extension, all archive size combinations and complete language conformance remain unverified.

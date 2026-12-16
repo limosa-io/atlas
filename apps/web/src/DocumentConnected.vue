@@ -2,53 +2,43 @@
 import { ref, computed, watch } from "vue";
 import { Search } from "lucide-vue-next";
 const props = defineProps<{
+  types: { id: string; name: string; icon: string }[];
+  compatibleOnly?: boolean;
   source: string;
   reverse: boolean;
   existing: { id: string; name: string }[];
-  canConnect: (
-    id: string,
-    reverse: boolean,
-    existing: boolean,
-  ) => string | undefined;
+  canConnect: (id: string, reverse: boolean, existing: boolean) => string | undefined;
 }>();
 const emit = defineEmits<{
   cancel: [];
   create: [id: string, name: string, reverse: boolean, existing: boolean];
 }>();
-import { bpmnTypes as types } from "./bpmn-types";
+
 const existingMode = ref(false),
   query = ref(""),
   reverse = ref(props.reverse),
   name = ref(""),
   choice = ref("");
 const options = computed(() =>
-  (existingMode.value
-    ? props.existing.map((e) => ({ ...e, icon: "bpmn-icon-connection-multi" }))
-    : types
-  ).filter((t) =>
-    t.name.toLowerCase().includes(query.value.toLowerCase().trim()),
-  ),
+  (existingMode.value ? props.existing.map((e) => ({ ...e, icon: "↗" })) : props.types)
+    .filter((t) => !props.compatibleOnly || props.canConnect(t.id, reverse.value, existingMode.value))
+    .filter((t) => t.name.toLowerCase().includes(query.value.toLowerCase().trim())),
 );
 watch(
   options,
   (items) => {
-    if (!items.some((i) => i.id === choice.value))
-      choice.value = items[0]?.id ?? "";
+    if (!items.some((i) => i.id === choice.value)) choice.value = items[0]?.id ?? "";
   },
   { immediate: true },
 );
 const relation = computed(
-  () =>
-    choice.value &&
-    props.canConnect(choice.value, reverse.value, existingMode.value),
+  () => choice.value && props.canConnect(choice.value, reverse.value, existingMode.value),
 );
 </script>
 <template>
   <form
     class="connect-form"
-    @submit.prevent="
-      relation && emit('create', choice, name.trim(), reverse, existingMode)
-    "
+    @submit.prevent="relation && emit('create', choice, name.trim(), reverse, existingMode)"
   >
     <header class="connect-header">
       <h2>{{ source ? "Create and connect" : "Add element" }}</h2>
@@ -98,11 +88,10 @@ const relation = computed(
               v-model="choice"
               :value="item.id"
               :aria-label="item.name"
-            /><i :class="item.icon" aria-hidden="true" />{{ item.name }}</label
+            /><span aria-hidden="true">{{ item.icon }}</span
+            >{{ item.name }}</label
           >
-          <p v-if="!options.length" class="connect-empty">
-            No matching elements
-          </p>
+          <p v-if="!options.length" class="connect-empty">No matching elements</p>
         </div>
       </section>
       <section class="connect-settings" aria-label="Connection settings">
@@ -121,9 +110,7 @@ const relation = computed(
           <p role="status">
             {{ relation || "No valid flow in this direction." }}
           </p>
-          <label class="reverse">
-            <input type="checkbox" v-model="reverse" /> Reverse direction</label
-          >
+          <label class="reverse"> <input type="checkbox" v-model="reverse" /> Reverse direction</label>
         </fieldset>
       </section>
     </div>

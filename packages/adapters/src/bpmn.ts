@@ -1,3 +1,4 @@
+import {structure} from "./structured.js";
 import { uid, type ReferenceDocument } from "../../core/src/model.js";
 import { builder, encoded } from "./xml.js";
 
@@ -32,12 +33,12 @@ export function newProcess(name: string): ReferenceDocument {
       },
     },
   });
-  return {
+  return structure({
     id: uid(),
     format: "bpmn",
     name,
     data: encoded(new TextEncoder().encode(xml)),
     viewIds: [],
     elementIds: [],
-  };
+  });
 }

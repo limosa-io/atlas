@@ -1,5 +1,11 @@
 import { relationshipDiagnostics } from "./relationships.js";
-import { layers, relationshipTypes, type Model } from "./schemas.js";
+import { extraTypes, extraRelationships } from "./languages.js";
+import {
+  invalidDecisionLinks,
+  layers,
+  relationshipTypes,
+  type Model,
+} from "./schemas.js";
 import { inViewpoint } from "./viewpoints.js";
 export interface Diagnostic {
   severity: "error" | "warning";
@@ -8,6 +14,9 @@ export interface Diagnostic {
   message: string;
 }
 export function diagnostics(model: Model): Diagnostic[] {
+  return [...structureDiagnostics(model), ...relationshipDiagnostics(model)];
+}
+export function structureDiagnostics(model: Model): Diagnostic[] {
   const result: Diagnostic[] = [];
   const seen = new Set<string>();
   const add = (
@@ -16,6 +25,12 @@ export function diagnostics(model: Model): Diagnostic[] {
     message: string,
     severity: "error" | "warning" = "error",
   ) => result.push({ severity, code, objectId, message });
+  for (const reference of invalidDecisionLinks(model.references ?? []))
+    add(
+      "invalid-decision-link",
+      reference.id,
+      "Choose a decision document for each business rule task.",
+    );
   for (const o of [
     ...model.elements,
     ...model.relationships,
@@ -26,10 +41,12 @@ export function diagnostics(model: Model): Diagnostic[] {
       add("duplicate-id", o.id, "Identifier is used more than once.");
     seen.add(o.id);
   }
+  const byId = new Map(model.elements.map((e) => [e.id, e]));
   const elements = new Set(model.elements.map((e) => e.id));
   const rels = new Set(model.relationships.map((r) => r.id));
   for (const e of model.elements)
     if (
+      !extraTypes.has(e.type) &&
       !Object.values(layers).some((ts) =>
         (ts as readonly string[]).includes(e.type),
       )
@@ -41,7 +58,13 @@ export function diagnostics(model: Model): Diagnostic[] {
       (!elements.has(r.target) && !rels.has(r.target))
     )
       add("missing-endpoint", r.id, "Relationship endpoint does not exist.");
-    if (!(relationshipTypes as readonly string[]).includes(r.type))
+    if (
+      !(relationshipTypes as readonly string[]).includes(r.type) &&
+      !extraRelationships(
+        byId.get(r.source)?.type ?? "",
+        byId.get(r.target)?.type ?? "",
+      )?.includes(r.type)
+    )
       add(
         "unknown-relationship",
         r.id,
@@ -65,7 +88,7 @@ export function diagnostics(model: Model): Diagnostic[] {
           "Linked view is missing.",
           "warning",
         );
-      const concept = model.elements.find((e) => e.id === n.elementId);
+      const concept = byId.get(n.elementId ?? "");
       if (concept && !inViewpoint(v, concept.type))
         add(
           "viewpoint-guidance",
@@ -202,5 +225,5 @@ export function diagnostics(model: Model): Diagnostic[] {
         );
     }
   }
-  return [...result, ...relationshipDiagnostics(model)];
+  return result;
 }

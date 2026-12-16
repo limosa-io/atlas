@@ -107,12 +107,6 @@ function reorder(index: number, delta: number) {
 <template>
   <section class="routing-inspector" aria-label="Connector routing">
     <h3>Connector routing</h3>
-    <p class="muted">
-      Double-click the connector line to add a routing point. Click a point and
-      press Delete to remove it. Drag a segment grip sideways or move a corner.
-      Adjacent segments stay at right angles. Alt ignores the grid; Escape
-      cancels. Invalid moves leave the route unchanged.
-    </p>
     <p
       v-if="connection.routing?.status === 'conflict'"
       class="routing-conflict"
@@ -146,6 +140,21 @@ function reorder(index: number, delta: number) {
         <option value="polyline">Polyline</option>
       </select></label
     >
+    <label
+      >Container routing<select
+        :value="intent.containerPolicy ?? 'permeable'"
+        @change="
+          patch({
+            containerPolicy: ($event.target as HTMLSelectElement).value as
+              'permeable' | 'avoid',
+          })
+        "
+      >
+        <option value="permeable">Allow crossing container bodies</option>
+        <option value="avoid">Avoid unrelated containers</option>
+      </select></label
+    >
+    <h3>Attachments</h3>
     <label v-for="end in ['source', 'target'] as const" :key="end"
       >{{ end === "source" ? "Source" : "Target" }} attachment<select
         :value="selected(end)"
@@ -166,11 +175,21 @@ function reorder(index: number, delta: number) {
         </option>
       </select></label
     >
-    <p class="muted">
-      Dragging switches automatic routing to Guided and replaces the path’s bend
-      constraints. Points are pinned in canvas coordinates; container-relative
-      points follow their container.
-    </p>
+    <h3>Routing points</h3>
+    <details>
+      <summary>Edit points on the canvas</summary>
+      <p class="muted">
+        Double-click the connector line to add a routing point. Click a point
+        and press Delete to remove it. Drag a segment grip sideways or move a
+        corner. Adjacent segments stay at right angles. Alt ignores the grid;
+        Escape cancels. Invalid moves leave the route unchanged.
+      </p>
+      <p class="muted">
+        Dragging switches automatic routing to Guided and replaces the path’s
+        bend constraints. Points are pinned in canvas coordinates;
+        container-relative points follow their container.
+      </p>
+    </details>
     <fieldset
       v-for="(p, i) in absolutePins(view, intent)"
       :key="intent.points[i].id"
@@ -230,13 +249,14 @@ function reorder(index: number, delta: number) {
         </button>
       </div>
     </fieldset>
+    <button @click="add">Add routing point</button>
+    <h3>Rerouting</h3>
     <label class="check-label">
       <input type="checkbox" v-model="preservePoints" />
       Keep manual bends and guided points
     </label>
     <div class="route-actions">
-      <button @click="add">Add routing point</button
-      ><button
+      <button
         title="Set both attachments to Automatic"
         @click="emit('reroute')"
       >
@@ -296,20 +316,7 @@ function reorder(index: number, delta: number) {
         /></label>
       </div>
     </details>
-    <label
-      >Container routing<select
-        :value="intent.containerPolicy ?? 'permeable'"
-        @change="
-          patch({
-            containerPolicy: ($event.target as HTMLSelectElement).value as
-              'permeable' | 'avoid',
-          })
-        "
-      >
-        <option value="permeable">Allow crossing container bodies</option>
-        <option value="avoid">Avoid unrelated containers</option>
-      </select></label
-    >
+    <h3 v-if="!bpmn">Remove connection</h3>
     <button v-if="!bpmn" @click="emit('remove')">Remove from view</button
     ><button
       v-if="connection.relationshipId"
@@ -324,7 +331,7 @@ function reorder(index: number, delta: number) {
 .routing-inspector {
   display: grid;
   gap: 12px;
-  margin-top: 20px;
+  grid-template-columns: minmax(0, 1fr);
 }
 .routing-point {
   min-width: 0;

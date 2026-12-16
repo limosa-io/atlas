@@ -1,15 +1,7 @@
-import type { Shape, Connection } from "bpmn-js/lib/model/Types";
-import type Canvas from "diagram-js/lib/core/Canvas";
-import type ElementRegistry from "diagram-js/lib/core/ElementRegistry";
-import type {
-  View,
-  Routing,
-  Point,
-  Port,
-  Attachment,
-} from "../../../packages/core/src/model.js";
-import { connectionPath } from "../../../packages/core/src/routing-geometry.js";
-import { absolutePosition } from "../../../packages/core/src/nesting.js";
+import type { DocumentDiagram } from "./document-diagram.js";
+import type { View, Routing, Point, Port, Attachment } from "./model.js";
+import { connectionPath } from "./routing-geometry.js";
+import { absolutePosition } from "./nesting.js";
 
 export type Routes = Record<string, Routing>;
 export const automatic = (): Routing => ({
@@ -47,46 +39,29 @@ export function attachPorts(view: View) {
   return view;
 }
 export function projectDiagram(
-  registry: ElementRegistry,
-  canvas: Canvas,
+  { shapes, edges, active }: DocumentDiagram,
   routes: Routes,
 ): View {
-  const root = canvas.getRootElement();
-  const elements = registry
-    .getAll()
-    .filter(
-      (e) =>
-        e.parent && !e.hidden && !e.labelTarget && canvas.findRoot(e) === root,
-    );
-  const shapes = elements.filter((e) => !e.waypoints) as Shape[];
-  const ids = new Set(shapes.map((s) => s.id));
-  const edges = elements.filter(
-    (e) => e.waypoints && ids.has(e.source.id) && ids.has(e.target.id),
-  ) as Connection[];
   return attachPorts({
-    id: root.id,
+    id: active.id,
     labels: {},
     documentation: {},
     viewpoint: "",
-    nodes: shapes.map((s) => {
-      const parent = ids.has(s.parent!.id) ? (s.parent as Shape) : undefined;
-      return {
-        id: s.id,
-        kind: "element",
-        label: s.businessObject.name ?? s.type.slice(5),
-        parentId: parent?.id,
-        x: s.x - (parent?.x ?? 0),
-        y: s.y - (parent?.y ?? 0),
-        width: s.width,
-        height: s.height,
-        style: {},
-        bpmnType: s.type,
-      };
-    }),
+    nodes: shapes.map(({ id, type, name, x, y, width, height }) => ({
+      id,
+      kind: "element",
+      label: name,
+      x,
+      y,
+      width,
+      height,
+      style: {},
+      bpmnType: type,
+    })),
     connections: edges.map((c) => {
-      const path = c.waypoints.map(({ x, y }) => ({ x, y }));
-      const bendpoints = path.slice(1, -1);
-      const id = c.di.id || c.id;
+      const path = c.points,
+        bendpoints = path.slice(1, -1),
+        id = c.graphic.id || c.id;
       // Preserve imported DI geometry until this connector is explicitly edited.
       const routing = routes[id] ?? {
         mode: "manual",
@@ -96,8 +71,8 @@ export function projectDiagram(
       };
       return {
         id,
-        source: c.source!.id,
-        target: c.target!.id,
+        source: c.source,
+        target: c.target,
         bendpoints,
         routing,
         style: {},
@@ -130,30 +105,4 @@ export function diagramPath(view: View, c: View["connections"][number]) {
       p.y = y + (node.height * (1 + Math.sign(dy) * factor(dx))) / 2;
   }
   return points;
-}
-
-// A queued project operation owns its own XML snapshot. Never reserialize a
-// live modeler after awaiting the worker, as it may contain a newer gesture.
-export function writePaths(xml: string, paths: Map<string, Point[]>) {
-  if (!paths.size) return xml;
-  const doc = new DOMParser().parseFromString(xml, "application/xml");
-  for (const edge of doc.getElementsByTagNameNS(
-    "http://www.omg.org/spec/BPMN/20100524/DI",
-    "BPMNEdge",
-  )) {
-    const path = paths.get(edge.getAttribute("id")!);
-    if (!path) continue;
-    const old = Array.from(edge.children).filter(
-      (e) => e.localName === "waypoint",
-    );
-    if (!old.length) continue;
-    for (const { x, y } of path) {
-      const point = doc.createElementNS(old[0].namespaceURI, old[0].nodeName);
-      point.setAttribute("x", String(x));
-      point.setAttribute("y", String(y));
-      edge.insertBefore(point, old[0]);
-    }
-    old.forEach((e) => e.remove());
-  }
-  return new XMLSerializer().serializeToString(doc);
 }

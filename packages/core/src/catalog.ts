@@ -1,3 +1,4 @@
+import { propertyText } from "./schemas.js";
 import { z } from "zod";
 import type { Element, Model, Relationship } from "./schemas.js";
 import type { Command } from "./command-execution.js";
@@ -96,7 +97,7 @@ export function validateFields(model: Model, item: Element, old?: Element) {
       old.type !== item.type ||
       old.properties[f.name] !== item.properties[f.name]
     )
-      checkValue(f, item.properties[f.name] ?? "");
+      checkValue(f, propertyText(item.properties[f.name]));
   }
 }
 export function putRecord(e: Element | Relationship): Command {
@@ -167,7 +168,7 @@ export function fieldProblems(m: Model) {
     for (const field of catalog(m).fields) {
       if (item.type !== field.scope) continue;
       try {
-        checkValue(field, item.properties[field.name] ?? "");
+        checkValue(field, propertyText(item.properties[field.name]));
       } catch (e) {
         issues.push({ id: item.id, message: (e as Error).message });
       }
@@ -188,14 +189,14 @@ export function roadmap(
       : NaN;
   const rows = model.elements
     .flatMap((e) => {
-      const a = day(e.properties[start] ?? ""),
-        b = day(e.properties[end] || e.properties[start] || "");
+      const a = day(propertyText(e.properties[start])),
+        b = day(propertyText(e.properties[end] || e.properties[start]));
       if (!Number.isFinite(a) || !Number.isFinite(b) || b < a) return [];
       return [
         {
           id: e.id,
           title: Object.values(e.labels)[0] || e.id,
-          stage: e.properties[stage] || e.type,
+          stage: propertyText(e.properties[stage]) || e.type,
           a,
           b,
         },

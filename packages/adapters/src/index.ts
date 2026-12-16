@@ -1,3 +1,6 @@
+import { selectViews } from "../../core/src/selection.js";
+import { readUml } from "./uml.js";
+import { extraTypes } from "../../core/src/languages.js";
 import { readFolders } from "./folders.js";
 import { detect } from "./detect.js";
 import { layers, relationshipTypes } from "../../core/src/model.js";
@@ -12,7 +15,8 @@ import { absolutePosition, nestingTypes } from "../../core/src/nesting.js";
 import { allowedRelationshipTypes } from "../../core/src/relationships.js";
 import { connectionPath } from "../../core/src/routing-geometry.js";
 import { exportArchi, importArchi } from "./archi.js";
-import { MAX, pack, unpack } from "./archive.js";
+import { readProjectArchive } from "./project-zip.js";
+import { MAX, pack, unpack, extract } from "./archive.js";
 import { exportExchange, importExchange } from "./exchange.js";
 import { fingerprint } from "./source.js";
 import { array, builder, num, parser, txt } from "./xml.js";
@@ -20,7 +24,7 @@ import { sparxXml, type ConnectorChoice } from "./sparx.js";
 type Source = NonNullable<Model["source"]>;
 export interface ImportResult {
   connectors?: ConnectorChoice[];
-  format?: Source["format"] | "bluedolphin" | "json";
+  format?: Source["format"] | "bluedolphin" | "json" | "migration";
   provenance?: { name?: string; modelId: string };
   selections?: { id: string; name: string }[];
   diagnostics?: { severity: string; message: string; objectId?: string }[];
@@ -29,12 +33,38 @@ export interface ImportResult {
   issues: string[];
 }
 export function importFile(input: Uint8Array | string): ImportResult {
-  const { xml, assets, archive, references, metadata } = unpack(input);
+  if (typeof input !== "string" && input[0] === 80 && input[1] === 75) {
+    const model = readProjectArchive(extract(input));
+    if (model)
+      return {
+        model,
+        format: "migration",
+        summary: {
+          elements: model.elements.length,
+          relationships: model.relationships.length,
+          views: model.views.length,
+        },
+        issues: [
+          "Atlas migration ZIP with original documents and current revisions.",
+        ],
+      };
+  }
+  const { xml, assets, archive } = unpack(input);
   if (new TextEncoder().encode(xml).length > MAX)
     throw Error("File exceeds the 20 MB limit.");
   const shapes = new Set<string>();
   const format = detect(xml, shapes);
-  if (format === "sparx" && !references) {
+  if (format === "uml") {
+    const issues: string[] = [];
+    return finishImport(readUml(xml, issues), {
+      format,
+      issues,
+      assets,
+      xml,
+      archive,
+    });
+  }
+  if (format === "sparx") {
     const issues: string[] = [];
     const connectors: ConnectorChoice[] = [];
     const model = sparxXml(parser.parse(xml).Package, issues, connectors);
@@ -43,13 +73,8 @@ export function importFile(input: Uint8Array | string): ImportResult {
       connectors,
     };
   }
-  if (
-    (format !== "exchange" && format !== "archi") ||
-    (references && format !== "exchange")
-  )
-    throw Error(
-      "Expected an ArchiMate model. Migration packages require Exchange XML.",
-    );
+  if (format !== "exchange" && format !== "archi")
+    throw Error("Expected an ArchiMate model.");
   const root = parser.parse(xml).model;
   const m = emptyModel(
     format === "exchange"
@@ -67,23 +92,6 @@ export function importFile(input: Uint8Array | string): ImportResult {
     );
   if (format === "exchange") importExchange(root, m, assets, shapes);
   else importArchi(root, m, assets);
-  if (references) {
-    const elements = new Set(m.elements.map((e) => e.id)),
-      views = new Set(m.views.map((v) => v.id));
-    if (
-      references.some(
-        (r) =>
-          r.elementIds.some((id) => !elements.has(id)) ||
-          r.viewIds.some((id) => !views.has(id)),
-      )
-    )
-      throw Error("Migration links refer to missing elements or views.");
-    m.references = references;
-    m.migrationMetadata = metadata;
-    issues.push(
-      "Migration metadata and linked documents stay in this project. Export a migration ZIP or Editor JSON to keep them.",
-    );
-  }
   return finishImport(
     m,
     { format, xml, archive, assets, issues },
@@ -100,6 +108,7 @@ export function finishImport(
   const known = new Set<string>([
     ...Object.values(layers).flat(),
     ...relationshipTypes,
+    ...extraTypes,
   ]);
   const unknown = [
     ...new Set(
@@ -114,19 +123,28 @@ export function finishImport(
     issues.push("No diagrams found. Atlas will add an empty view.");
     m.views = emptyModel().views;
   }
+  const bySource = new Map<string, Model["relationships"]>();
+  const byElement = new Map(m.elements.map((e) => [e.id, e.type]));
+  for (const r of m.relationships) {
+    if (!bySource.has(r.source)) bySource.set(r.source, []);
+    bySource.get(r.source)!.push(r);
+  }
   for (const view of m.views)
     for (const child of view.nodes) {
       const parent = view.nodes.find((n) => n.id === child.parentId);
       if (!parent?.elementId || !child.elementId) continue;
-      const candidates = m.relationships.filter(
+      const candidates = [
+        ...(bySource.get(child.elementId) ?? []),
+        ...(bySource.get(parent.elementId) ?? []),
+      ].filter(
         (r) =>
           (r.type === "Specialization"
             ? r.source === child.elementId && r.target === parent.elementId
             : r.source === parent.elementId && r.target === child.elementId) &&
           nestingTypes.includes(r.type) &&
           allowedRelationshipTypes(
-            m.elements.find((e) => e.id === r.source)?.type ?? "",
-            m.elements.find((e) => e.id === r.target)?.type ?? "",
+            byElement.get(r.source) ?? "",
+            byElement.get(r.target) ?? "",
           ).includes(r.type),
       );
       if (candidates.length === 1) {
@@ -218,7 +236,7 @@ export function finishImport(
   issues.push(
     ...checks.map((d) => `${d.severity}: ${d.objectId}: ${d.message}`),
   );
-  m.source = { ...source, baseline: fingerprint(m) };
+  m.source = { ...source, baseline: fingerprint(m, source.format) };
   return {
     format: detected,
     provenance: { name: source.name, modelId: source.modelId ?? m.id },
@@ -239,11 +257,60 @@ export function exportFile(
   viewIds?: string[],
 ): { xml: string; issues: string[] } {
   const omitted =
-    model.references?.length || model.migrationMetadata
+    model.references?.length || model.migrationReport?.length
       ? [
-          "This format omits reference documents, their links and migration metadata.",
+          "This format omits reference documents, their links and the migration report.",
         ]
       : [];
+  for (const item of [model, ...model.elements, ...model.relationships]) {
+    if (Object.values(item.properties).some((v) => typeof v !== "string"))
+      omitted.push(item.id + ": typed properties are converted to text.");
+  }
+  if (
+    model.models ||
+    model.links ||
+    model.resources ||
+    model.extensions ||
+    model.relationships.some((r) => r.endpoints?.length)
+  )
+    omitted.push(
+      "This format omits project models, additional endpoints, links, extensions and resources.",
+    );
+  if (
+    model.views.some((v) => v.notation && v.notation !== "archimate") ||
+    model.elements.some((e) => extraTypes.has(e.type))
+  ) {
+    omitted.push(
+      "Architecture exports omit UML and generic views. Use a migration ZIP to keep all notations.",
+    );
+    const views = model.views.filter(
+      (v) => !v.notation || v.notation === "archimate",
+    );
+    if (!views.length)
+      throw Error("Choose a supported export for this notation.");
+    const excluded = new Set(
+      model.elements.filter((e) => extraTypes.has(e.type)).map((e) => e.id),
+    );
+    const elements = model.elements.filter((e) => !excluded.has(e.id));
+    const relationships = model.relationships.filter(
+      (r) => !excluded.has(r.source) && !excluded.has(r.target),
+    );
+    const allowed = new Set(relationships.map((r) => r.id));
+    model = {
+      ...model,
+      elements,
+      relationships,
+      folders: [],
+      catalog: undefined,
+      views: views.map((v) => ({
+        ...v,
+        nodes: v.nodes.filter((n) => !excluded.has(n.elementId ?? "")),
+        connections: v.connections.filter(
+          (c) => !c.relationshipId || allowed.has(c.relationshipId),
+        ),
+      })),
+    };
+  }
   if (
     model.catalog?.fields.length ||
     model.catalog?.filters.length ||
@@ -278,7 +345,7 @@ export function exportFile(
     model.views.some(
       (v) =>
         v.diagramTheme === "presentation" ||
-          v.presentation?.enabled ||
+        v.presentation?.enabled ||
         v.nodes.some(
           (n) =>
             n.imageData ||
@@ -309,22 +376,7 @@ export function exportFile(
     for (const r of m.relationships)
       if (r.type === "Association" && r.isDirected)
         r.properties["archimateai:isDirected"] = "true";
-  if (viewIds) {
-    m.views = m.views.filter((v) => viewIds.includes(v.id));
-    if (!m.views.length) throw Error("Select an existing view to export.");
-    // The full organization tree can refer to content outside this selection.
-    if (m.views.length < model.views.length) {
-      m.folders = [];
-      if (m.catalog) m.catalog.folders = [];
-    }
-    const ids = new Set(
-      m.views.flatMap((v) => v.nodes.map((n) => n.elementId)),
-    );
-    m.elements = m.elements.filter((e) => ids.has(e.id));
-    m.relationships = m.relationships.filter(
-      (r) => ids.has(r.source) && ids.has(r.target),
-    );
-  }
+  if (viewIds) selectViews(m, viewIds);
   if (format === "exchange")
     for (const v of m.views) {
       const dx = -Math.min(

@@ -1,7 +1,20 @@
 import type { Model } from "../../core/src/model.js";
-export function fingerprint(model: Model) {
-  const { source, references, migrationMetadata, ...content } = model;
-  const s = JSON.stringify(content, (_key, value) =>
+export function fingerprint(model: Model, format = model.source?.format) {
+  const {
+    source,
+    references,
+    migrationReport,
+    projectVersion,
+    ...content
+  } = model;
+  // Native process and decision models participate in the package baseline.
+  // Reference attachments unrelated to conversion stay outside the comparison.
+  const documents =
+    format === "bizzdesign"
+      ? references?.filter((r) => r.format === "dmn" || r.format === "bpmn")
+      : undefined;
+  const snapshot = documents?.length ? { ...content, documents } : content;
+  const s = JSON.stringify(snapshot, (_key, value) =>
     value && typeof value === "object" && !Array.isArray(value)
       ? Object.fromEntries(
           Object.entries(value).sort(([a], [b]) => a.localeCompare(b)),

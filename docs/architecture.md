@@ -27,6 +27,21 @@ flowchart TD
 - **Web editor:** the Pinia store owns the model, active view, selection, edit queue and undo/redo. The canvas, keyboard, menus and inspector share the same node and edge IDs. The first selected edge drives connection inspection. Local storage, HTTP and cloud synchronization have separate modules. Feature composables own canvas edits, connections/picker positioning, nesting, clipboard, keyboard handling, file operations and workspace requests. Components own navigator filters, property editing, canvas rendering and dialogs.
 - **API:** handlers enforce session/CSRF or OAuth grant authorization and retain their wire contracts. The project service prepares mutations; the repository atomically saves a prepared snapshot with expected-revision checking, assets, version history and mutation metadata. All queries use better-sqlite3 directly. Versioned SQL migrations define the schema. Grant persistence is separate from MCP tool registration.
 
+### Editing and processing boundaries
+
+The web and embedded editors use the same commands to add occurrences and
+connect them. The language registry supplies initial sizes. Without an explicit
+position, both editors use the same collision-aware placement algorithm.
+Directional creation and sequence lifelines keep their own placement rules.
+Each diagram projection shares one set of resolved paths between labels,
+crossings, anchors and visible edges. The cache lasts only for that projection.
+
+The processing dispatcher loads import review on demand. The review module
+coordinates format adapters and archive inspection for browser and server
+workers. The project service prepares the routed candidate for MCP diagram
+previews and writes. The tool handler checks the grant, handles revision
+conflicts and returns the presentation snapshot.
+
 ## State and asynchronous work
 
 The web editor mounts after local recovery or initial sample routing. Session lookup starts after mounting so a slow server cannot delay local editing. Recovery, edits, undo and redo run on one queue. Geometry field updates read the most recently accepted occurrence when their turn starts, preserving earlier changes to other dimensions. The editor applies each command batch once, routes the resulting draft, checks the returned model against its schema and commits it as one history entry. Failed or cancelled routing leaves the saved model intact. Replacing a model invalidates pending edits and clears history. Generation checks prevent stale routing from being committed.
@@ -239,6 +254,16 @@ covering Exchange export and XSD-validated import, with native pickers disabled
 for headless download testing. This is a build-preservation fix, not a change to
 modeling semantics or exchange mappings.
 
+## Project schema 3
+
+The project envelope retains the public TypeScript name `Model`. The unqualified graph belongs to the project’s primary model. Explicit model descriptors and `modelId` assign objects in multi-model packages. Document models use their own ID scope. A model can contain zero views. The web editor uses an empty display view in this case without adding it to the saved graph.
+
+`projectIndex` builds object, model, incidence and reverse-reference maps in memory. An additional relationship endpoint has a role and target. A property can hold JSON, including localized records, ordered lists and object references written as `{"$ref":"element-id"}`. Explicit project links can also target a document fragment or external URI. Extensions use qualified keys. Provenance records pair a document and format with an external identifier. Some vendor importers use source IDs for many internal graph IDs.
+
+Atlas requires project version 3 across Editor JSON, Atlas ZIPs, local storage, cloud storage and MCP. `readProject` validates a detached copy and checks graph structure. Unsupported projects are excluded from project lists and automatic recovery. IndexedDB saves the project and active recovery snapshot in one transaction. SQLite checks the expected revision inside its write transaction.
+
+See [format authoring](format-plugins.md) for registry boundaries and [compatibility](compatibility.md) for supported directions.
+
 ## Reference diagrams and import review
 
 The processing worker distinguishes editable imports, package inventories,
@@ -247,22 +272,28 @@ during review. A selected Bizzdesign model ID or reviewed workbook mapping
 starts another worker conversion. Sparx XML and the query-only SQLite WASM
 reader share one table converter. The browser supplies the WASM URL and layout
 engine. Adapters return provenance, diagnostics and the canonical model.
-Only accepting a preview starts a project. Optional reference documents and migration metadata travel with the
+Only accepting a preview starts a project. Optional reference documents and migration reports travel with the
 existing JSON model. Commands maintain element and view links through deletion
 and undo. XML source fingerprints exclude these separate fields. The browser
 loads BPMN rendering and SVG sanitization on demand. See the [migration format
 and limits](bizzdesign.md).
 
-## BPMN editing
+## Process and decision editing
 
-BPMN documents appear in the shared navigator. The browser lazily loads the
-bpmn-js modeler for BPMN notation, interaction rules and diagram interchange.
+BPMN and DMN documents share a Vue Flow viewport and an SVG renderer. The reference
+preview and BPMN image export reuse that renderer. Core indexes semantic document parts separately from presentation parts. An edit changes a private ordered tree of canonical parts. The same operations work without a DOM or XML parser.
+Language definitions provide palette types, default sizes and connection rules.
+The web application loads DocumentEditor for both formats. DmnLogic edits
+the selected decision without unmounting the graph. The useDocument composable
+projects the latest structured revision, applies geometry and routing together and
+commits one putReference command per gesture. Selection and clipboard state
+stay local to the editor.
 The Atlas shell supplies the palette, inspector, shortcuts, view actions and
-file dialogs. Both editors use QuickConnectArrows, connectedPosition,
-RouteControls, EndpointControls and RoutingInspector. The BPMN adapter
+file dialogs. ArchiMate, BPMN and DMN use QuickConnectArrows, connectedPosition,
+RouteControls, EndpointControls and RoutingInspector. The core document routing module
 projects the visible plane into a temporary View for layout and routing.
 This projection creates no ArchiMate concepts. Imported DI edges keep their
-paths until edited or rerouted. The optional bpmnRoutes map stores Atlas
+paths until edited or rerouted. The optional bpmnRoutes and dmnRoutes maps store Atlas
 routing settings by diagram edge ID, including any fixed attachment slots.
 
 The BPMN editor and reference viewer apply a display palette to uncoloured
@@ -273,16 +304,42 @@ available directions, with ordinary boundary slots for overflow or blocked
 tips. The solver drops temporary ports before saving routing intent so a
 later move can choose another direction.
 
-The modeler captures XML on each completed command stack change. The routing
-worker solves the captured view. The editor writes resulting waypoints into
-that XML snapshot and queues one canonical putReference command. Only the
-latest result may update the live canvas. Document-only edits skip routing
+Each gesture enters the project edit queue. It loads the latest reference,
+applies a document edit and returns one putReference command. Geometry edits
+send the current plane to the routing worker and update the affected waypoints
+before committing the snapshot. The store discards stale results. Document-only edits skip routing
 the project's ArchiMate views. Undo, redo, project
-recovery and remote replacements reload XML from the project when it changes.
+recovery and remote replacements use the saved structured content.
 The local snapshot stores the active BPMN document ID separately from the last
 ArchiMate view ID.
 
-The optional bpmnEdit field holds the latest serialization. The data field
-keeps the original source. Both use base64 and remain separate from ArchiMate
-elements, occurrences and relationships. Editor JSON retains both revisions.
-Standalone BPMN and migration exports use the current revision.
+BPMN and DMN documents require an ordered tree in `content`, including namespace information, attributes, text, comments and unknown children. The adapter compares content with a fresh parse of the original before returning original bytes. A changed document is serialized and parsed again. Expressions are language-tagged text. Atlas does not evaluate FEEL.
+
+## Modeling languages and mixed projects
+
+The registry in `packages/core/src/languages.ts` supplies family palettes,
+default sizes, property fields and connection choices. UML and generic objects
+use qualified type names and the canonical element, relationship and occurrence
+commands. The shared SVG projection renders class compartments in the browser,
+thumbnails and exports. Sequence views assign ordered message heights during
+edits. The regular routing projection respects these heights.
+
+BPMN and DMN documents share the existing active-document recovery slot.
+A saved revision uses putReference.
+The original remains in data. XML IDs are scoped to a document. Process to
+decision links are stored on the process document. MCP summaries and search
+return document IDs and links without returning the content bytes.
+Dependency analysis indexes element occurrences by view and follows directed
+relationships. It lists linked documents and task-to-decision references
+separately so these links do not affect semantic reachability.
+The MCP export_model tool supports documentId for BPMN and DMN. For UML XMI
+and experimental native exports, review warnings before setting acknowledgeLoss.
+Native exports from a cloud project require its retained source for updates
+and original downloads. Local-only sources remain on the importing device.
+
+Browser and API workers share the native reader, graph projections and writer.
+The writer indexes package identifiers before editing and checks references
+again after replacing selected model fragments. Large original packages are
+stored locally in atlas-native-sources, independently of project history.
+The mapping and source fingerprint remain on the model. Project archive v3
+stores the editable tree separately from original bytes and enforces the existing archive limits.

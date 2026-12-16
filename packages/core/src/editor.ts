@@ -1,3 +1,4 @@
+import { propertyText } from "./schemas.js";
 import {
   label,
   uid,
@@ -236,7 +237,7 @@ export function presentationStyle(model: Model, view: View, node: Occurrence) {
   const p = view.presentation;
   if (!p?.enabled || !node.elementId) return node.style;
   const element = model.elements.find((e) => e.id === node.elementId);
-  const value = element?.properties[p.property] ?? "";
+  const value = propertyText(element?.properties[p.property]);
   const colors = [
     "#dcebf7",
     "#e8dff5",
@@ -263,9 +264,9 @@ export function presentationLegend(model: Model, view: View) {
         .filter((n) => n.elementId)
         .map(
           (n) =>
-            model.elements.find((e) => e.id === n.elementId)?.properties[
+            propertyText(model.elements.find((e) => e.id === n.elementId)?.properties[
               p.property
-            ] ?? "",
+            ]),
         ),
     ),
   ].sort();
@@ -273,9 +274,9 @@ export function presentationLegend(model: Model, view: View) {
     const node = view.nodes.find(
       (n) =>
         n.elementId &&
-        (model.elements.find((e) => e.id === n.elementId)?.properties[
+        (propertyText(model.elements.find((e) => e.id === n.elementId)?.properties[
           p.property
-        ] ?? "") === value,
+        ])) === value,
     )!;
     return {
       value,

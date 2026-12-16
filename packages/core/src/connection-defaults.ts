@@ -54,4 +54,8 @@ export function defaultRelationship(
       : (permitted[0] ?? "");
 }
 export const defaultElementName = (type: string) =>
-  `New ${type.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase()}`;
+  `New ${type
+    .split(".")
+    .pop()!
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .toLowerCase()}`;

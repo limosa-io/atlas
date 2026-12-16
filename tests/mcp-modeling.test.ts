@@ -182,6 +182,14 @@ it("MCP discovery, compact edits, dry runs, permissions and resource schemas wor
       (await call("export_model", { projectId: project.id, format: "archi" }))
         .structuredContent.xml,
     ).toContain("api-serves-portal");
+    const native = { projectId: project.id, format: "xma" };
+    const review = (await call("export_model", native)).structuredContent;
+    expect(review.warnings.length).toBeGreaterThan(0);
+    expect(review.xml).toBeUndefined();
+    const exported = (
+      await call("export_model", { ...native, acknowledgeLoss: true })
+    ).structuredContent;
+    expect(exported.xml).toContain("<MM_Document");
     const invalid = await call("apply_diagram", {
       ...args,
       expectedRevision: 2,

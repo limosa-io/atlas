@@ -1,3 +1,4 @@
+import { extraRelationships, extraTypes } from "./languages.js";
 import type { Model, Relationship } from "./schemas.js";
 import type { Diagnostic } from "./diagnostics.js";
 import { relationshipMatrix, relationshipKeys } from "./relationship-matrix.js";
@@ -35,12 +36,15 @@ export const isJunction = (type: string) =>
 export const matrixType = (type: string) =>
   isJunction(type) ? "Junction" : type;
 export const isConnectableType = (type: string) =>
-  matrixType(type) !== "Relationship" &&
-  Object.hasOwn(relationshipMatrix, matrixType(type));
+  extraTypes.has(type) ||
+  (matrixType(type) !== "Relationship" &&
+    Object.hasOwn(relationshipMatrix, matrixType(type)));
 export function allowedRelationshipTypes(
   sourceType: string,
   targetType: string,
 ): string[] {
+  const extra = extraRelationships(sourceType, targetType);
+  if (extra) return extra;
   if (sourceType === "Relationship" || targetType === "Relationship") {
     if (sourceType === "Relationship" && targetType === "Relationship")
       return [];

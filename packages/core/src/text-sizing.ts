@@ -62,11 +62,6 @@ export function fitChangedText(before: Model, after: Model) {
 /** Grow to fit without shrinking larger boxes.
  * Uses the same deterministic wrapping as the SVG renderer (no browser dependency).
  */
-export function growForText(model: Model, node: Occurrence) {
-  const element = model.elements.find((e) => e.id === node.elementId);
-  fitNodeText(node, element);
-}
-
 export function fitNodeText(
   node: Occurrence,
   element?: Model["elements"][number],

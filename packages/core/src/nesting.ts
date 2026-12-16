@@ -21,6 +21,7 @@ export function absolutePosition(
     seen.add(node.id);
     x += node.x;
     y += node.y;
+    if (!node.parentId) break;
     node = view.nodes.find((n) => n.id === node!.parentId);
   }
   return { x, y };
