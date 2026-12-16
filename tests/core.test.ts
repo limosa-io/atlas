@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { sampleModel } from "../packages/core/src/sample.js";
 import {
   applyCommands,
+  reconnectRelationship,
   History,
   copyOccurrences,
   deletionImpact,
@@ -18,6 +19,48 @@ import {
 } from "../packages/adapters/src/index.js";
 import { execFileSync } from "node:child_process";
 describe("canonical commands", () => {
+  it("reverses repeated occurrences and their manual routing across views", () => {
+    const m = sampleModel();
+    const view = m.views[0];
+    const c = view.connections[0];
+    c.routing = {
+      mode: "manual",
+      style: "polyline",
+      source: { mode: "side", side: "right" },
+      target: { mode: "side", side: "left" },
+      points: [
+        { id: "p", x: 300, y: 80 },
+        { id: "q", x: 340, y: 90 },
+      ],
+      label: { t: 0.25, dx: 1, dy: 2 },
+      signature: "stale",
+    };
+    const second = structuredClone(view);
+    second.id = "second";
+    second.nodes.push({ ...second.nodes[0], id: "copy" });
+    second.connections[0].source = "copy";
+    m.views.push(second);
+    const r = m.relationships[0];
+    const next = applyCommands(
+      m,
+      reconnectRelationship(m, r.id, r.target, r.source),
+    );
+    expect(next.views.map((v) => v.connections[0].target)).toEqual([
+      "node-0",
+      "copy",
+    ]);
+    for (const v of next.views) {
+      const line = v.connections[0];
+      expect(line.source).toBe("node-1");
+      expect(line.routing).toMatchObject({
+        source: c.routing.target,
+        target: c.routing.source,
+        points: c.routing.points.slice().reverse(),
+        label: { t: 0.75, dx: 1, dy: 2 },
+      });
+      expect(line.routing?.signature).toBeUndefined();
+    }
+  });
   it("updates one element across views and preserves content when removing an occurrence", () => {
     const m = sampleModel();
     m.views.push({
@@ -221,8 +264,6 @@ it("validates XML using the browser-compatible WASM schema engine", async () => 
 it.each(["guided", "manual"] as const)(
   "reconnection resets %s routes across views and undo restores them",
   async (mode) => {
-    const { reconnectRelationship } =
-      await import("../packages/core/src/commands.js");
     const m = sampleModel();
     const connection = m.views[0].connections[0];
     connection.routing = {

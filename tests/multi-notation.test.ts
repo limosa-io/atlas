@@ -1,3 +1,5 @@
+import { viewSvg } from "../packages/diagram/src/svg.js";
+import { multiplicityLabels } from "../packages/diagram/src/labels.js";
 import {readProject} from "../packages/adapters/src/project.js";
 import {currentData,readContent} from "../packages/adapters/src/structured.js";
 import { analyze } from "../packages/core/src/analysis.js";
@@ -388,6 +390,9 @@ it("checks XMI namespace aliases and source and target multiplicities", () => {
   expect(read.relationships[0].properties).toEqual(rel.properties);
   expect(read.views[0].connections[0].relationshipId).toBe(rel.id);
   expect(read.relationships[0].type).toBe("Aggregation");
+  const svg = viewSvg(read, read.views[0]);
+  expect(svg).toContain(">0..1</text>");
+  expect(svg).toContain(">1..*</text>");
 });
 
 it("retains linked diagrams across model selections, forward references and cycles", async () => {
@@ -492,4 +497,16 @@ it("preserves requirements with descriptions in native graph conversion", () => 
   expect(documentProjection(d, () => {}).relationships).toMatchObject([
     { id: "usesIncome", source: "income", type: "DMN_InformationRequirement" },
   ]);
+});
+
+it("positions UML end labels using each local segment of a bent route", () => {
+  const [source, target] = multiplicityLabels(
+    [{ x: 100, y: 0 }, { x: 0, y: 0 }, { x: 0, y: 100 }],
+    { source: "3", target: "4" },
+  );
+  expect(source.x).toBeLessThan(100);
+  expect(source.y).toBeLessThan(0);
+  expect(target.x).toBeGreaterThan(0);
+  expect(target.y).toBeLessThan(100);
+  expect(target.y).toBeGreaterThan(50);
 });

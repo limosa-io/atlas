@@ -1,4 +1,10 @@
-import { label, type Model, type View } from "../../core/src/model.js";
+import { propertyText } from "../../core/src/schemas.js";
+import {
+  label,
+  type Point,
+  type Model,
+  type View,
+} from "../../core/src/model.js";
 import {
   absolutePosition,
   isNestedConnection,
@@ -19,6 +25,47 @@ function displayLabel(
         .join(" ")
     : fallback;
 }
+export function multiplicities(view: View, r?: Model["relationships"][number]) {
+  if (
+    view.notation !== "uml" ||
+    !r ||
+    !["Association", "Aggregation", "Composition"].includes(r.type)
+  )
+    return;
+  const source = propertyText(r.properties["Source multiplicity"]).trim();
+  const target = propertyText(r.properties["Target multiplicity"]).trim();
+  if (source || target) return { source, target };
+}
+
+export function multiplicityLabels(
+  points: Point[],
+  values: ReturnType<typeof multiplicities>,
+) {
+  if (!values || points.length < 2) return [];
+  return (["source", "target"] as const).flatMap((end) => {
+    const text = values[end];
+    if (!text) return [];
+    const step = end === "source" ? 1 : -1;
+    const index = step === 1 ? 0 : points.length - 1;
+    const p = points[index];
+    let i = index + step;
+    while (points[i] && points[i].x === p.x && points[i].y === p.y) i += step;
+    if (!points[i]) return [];
+    const dx = points[i].x - p.x,
+      dy = points[i].y - p.y;
+    // Offset away from the segment so a diagonal cannot run through the text.
+    const horizontal = Math.abs(dx) >= Math.abs(dy);
+    const halfWidth = text.length * 3.6;
+    const x =
+      p.x +
+      (horizontal
+        ? Math.sign(dx) * (9 + halfWidth)
+        : (dx > 0 ? -1 : 1) * (10 + halfWidth));
+    const y = p.y + (horizontal ? (dy < 0 ? 13 : -13) : Math.sign(dy) * 16);
+    return [{ end, text, x, y, halfWidth }];
+  });
+}
+
 /** Presentation-only placement: explicit label offsets always win. */
 export function labelPositions(
   model: Model,

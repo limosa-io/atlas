@@ -673,7 +673,7 @@ export function useConnections(
       document.querySelector(
         ".relationship-picker .relationship-choice",
       ) as HTMLElement
-    )?.focus();
+    )?.focus({ preventScroll: true });
   }
   async function chooseRelationship(type: string, dismiss = true) {
     const c = pendingConnection.value;

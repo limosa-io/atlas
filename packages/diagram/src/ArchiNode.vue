@@ -1,15 +1,19 @@
 <script setup lang="ts">
 defineOptions({ inheritAttrs: false });
-import { computed, ref, onBeforeUnmount, watch, nextTick } from "vue";
+import { computed, ref, shallowRef, onBeforeUnmount, watch, nextTick } from "vue";
 import QuickConnectArrows from "./QuickConnectArrows.vue";
 import { figureSvg } from "./notation.js";
 import { Handle, Position, useVueFlow } from "@vue-flow/core";
-import { NodeResizer, type OnResizeStart } from "@vue-flow/node-resizer";
+import { NodeResizer, type OnResizeStart, type ResizeParams } from "@vue-flow/node-resizer";
 import { layerColors, layerOf, humanize } from "../../core/src/model.js";
 import { isConnectableType } from "../../core/src/relationships.js";
-const props = defineProps<{ id: string; data: any; selected?: boolean }>();
+const props = defineProps<{
+  id: string;
+  data: any;
+  selected?: boolean;
+  commitResize?: (id: string, bounds: ResizeParams) => Promise<void>;
+}>();
 const emit = defineEmits([
-  "resize",
   "port-move",
   "port-add",
   "rename",
@@ -18,18 +22,24 @@ const emit = defineEmits([
 ]);
 const hovered = ref(false);
 const resizePreview = ref<{ width: number; height: number }>();
-const figureWidth = computed(
-  () => resizePreview.value?.width ?? props.data.width,
-);
-const figureHeight = computed(
-  () => resizePreview.value?.height ?? props.data.height,
-);
+const pendingSize = shallowRef<ResizeParams>();
+const figureSize = computed(() => resizePreview.value ?? pendingSize.value ?? props.data);
+const figureWidth = computed(() => figureSize.value.width);
+const figureHeight = computed(() => figureSize.value.height);
 function previewResize({ params }: OnResizeStart) {
   resizePreview.value = { width: params.width, height: params.height };
 }
-function finishResize(event: OnResizeStart) {
-  emit("resize", event);
+async function finishResize({ params }: OnResizeStart) {
   resizePreview.value = undefined;
+  if (!props.commitResize) return;
+  // Keep the released size while routing, even if another drag begins.
+  const pending = { ...params };
+  pendingSize.value = pending;
+  try {
+    await props.commitResize(props.id, pending);
+  } finally {
+    if (pendingSize.value === pending) pendingSize.value = undefined;
+  }
 }
 const editingName = ref(false),
   draftName = ref(""),

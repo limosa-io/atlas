@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConnectionDirection from "./ConnectionDirection.vue";
 import { propertyText } from "../../../packages/core/src/schemas.js";
 
 import {
@@ -65,6 +66,31 @@ const emit = defineEmits<{
 }>();
 const { selectedNode, selectedElement, connection, relationship } =
   storeToRefs(store);
+const reverseReason = computed(() => {
+  const r = relationship.value;
+  if (!r) return;
+  if (r.endpoints?.length)
+    return "Cannot reverse a relationship with explicit endpoint roles.";
+  if (
+    !permittedRelationships(store.model, r.target, r.source, r.id).includes(
+      r.type,
+    )
+  )
+    return humanize(r.type) + " is unavailable in the opposite direction.";
+});
+function reverseSelected() {
+  const r = relationship.value;
+  if (!r || reverseReason.value) return;
+  return props.apply(
+    reconnectRelationship(plain(store.model), r.id, r.target, r.source),
+  );
+}
+function endpointLabel(id: string) {
+  const concept =
+    store.model.elements.find((e) => e.id === id) ??
+    store.model.relationships.find((r) => r.id === id);
+  return concept ? label(concept) || humanize(concept.type) : id;
+}
 async function detail(id?: string) {
   const e = selectedElement.value;
   if (!e) return;
@@ -203,15 +229,20 @@ function editField(field: string, value: string) {
       },
     ]);
   else if (r)
-    void props.apply([
-      {
-        type: "putRelationship",
-        relationship: {
-          ...plain(r),
-          properties: { ...r.properties, [field]: value },
+    // Resolve inside the command queue so rapid edits preserve both ends.
+    void props.apply((model) => {
+      const current = model.relationships.find((item) => item.id === r.id);
+      if (!current) return [];
+      return [
+        {
+          type: "putRelationship",
+          relationship: {
+            ...current,
+            properties: { ...current.properties, [field]: value },
+          },
         },
-      },
-    ]);
+      ];
+    });
 }
 async function addProperty() {
   if (!selectedElement.value || !propertyName.value.trim()) return;
@@ -554,6 +585,13 @@ const parentChoices = computed(() =>
     /></template>
     <template v-else-if="connection && relationship"
       ><h3>{{ humanize(relationship.type) }}</h3>
+      <ConnectionDirection
+        :from="endpointLabel(relationship.source)"
+        :to="endpointLabel(relationship.target)"
+        :reason="reverseReason"
+        hint="Reverses this relationship in every view."
+        @reverse="reverseSelected"
+      />
       <div v-if="connection.messageY !== undefined" class="inline-actions">
         <button @click="moveMessage(-1)">Earlier</button
         ><button @click="moveMessage(1)">Later</button>

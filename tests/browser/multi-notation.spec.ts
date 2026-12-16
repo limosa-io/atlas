@@ -604,3 +604,30 @@ test("DMN rejects incompatible targets and stores authority requirements", async
     )
     .toContain("<requiredAuthority");
 });
+
+test("UML multiplicities update at the corresponding ends of an unnamed association", async ({ page }) => {
+  const model = sampleModel();
+  model.views[0].notation = "uml";
+  model.views[0].family = "Class";
+  model.elements.forEach((element) => (element.type = "UML.Class"));
+  await page.goto("/");
+  await page.locator(".archi-node").first().waitFor();
+  await loadModel(page, model);
+  const edge = page.locator('.vue-flow__edge[data-id="connection-0-1"]');
+  await edge.dispatchEvent("click");
+  const source = page.getByLabel("Source multiplicity");
+  const target = page.getByLabel("Target multiplicity");
+  await source.fill("3");
+  await source.blur();
+  await target.fill("4");
+  await target.blur();
+  const labels = edge.locator(".uml-multiplicity");
+  await expect(labels).toHaveText(["3", "4"]);
+  const [left, right] = await labels.evaluateAll((items) =>
+    items.map((item) => item.getBoundingClientRect().x),
+  );
+  expect(left).toBeLessThan(right);
+  await source.fill("");
+  await source.blur();
+  await expect(labels).toHaveText(["4"]);
+});

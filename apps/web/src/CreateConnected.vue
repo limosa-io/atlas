@@ -1,7 +1,8 @@
 <script setup lang="ts">
+import ConnectionDirection from "./ConnectionDirection.vue";
 import { languageForView } from "../../../packages/core/src/languages.js";
 import { computed, ref, watch, onMounted, nextTick } from "vue";
-import { Check, ChevronRight, Search, ArrowLeftRight } from "lucide-vue-next";
+import { Check, ChevronRight, Search } from "lucide-vue-next";
 import {
   humanize,
   label,
@@ -347,6 +348,13 @@ async function save() {
           <summary>When to use this element</summary>
           <p>{{ conceptHints[targetType] }}</p>
         </details>
+        <ConnectionDirection
+          :from="from"
+          :to="to"
+          :from-type="fromType"
+          :to-type="toType"
+          @reverse="reverse = !reverse"
+        />
         <fieldset class="connect-relations">
           <legend>Relationship</legend>
           <div class="connect-relation-list">
@@ -381,25 +389,6 @@ async function save() {
         <p v-if="relationship" class="connect-explanation" role="status">
           {{ relationshipDescriptions[relationship] }}
         </p>
-        <div class="connect-preview" aria-label="Connection preview">
-          <div class="connect-endpoint">
-            <small>From</small><ConceptIcon :type="fromType" /><span>{{
-              from
-            }}</span>
-          </div>
-          <RelationshipPreview v-if="relationship" :type="relationship" />
-          <div class="connect-endpoint">
-            <small>To</small><ConceptIcon :type="toType" /><span>{{ to }}</span>
-          </div>
-        </div>
-        <button
-          type="button"
-          class="quiet connect-reverse"
-          @click="reverse = !reverse"
-          :aria-pressed="reverse"
-        >
-          <ArrowLeftRight :size="16" aria-hidden="true" />Reverse direction
-        </button>
       </section>
     </div>
     <footer class="connect-footer">

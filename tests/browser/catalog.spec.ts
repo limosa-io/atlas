@@ -11,11 +11,34 @@ test("inventory, folders, fields, matrix, roadmap and incremental update", async
     await page.getByLabel("Open navigation").click();
   await page.getByLabel("Model inventory", { exact: true }).click();
   const d = page.getByRole("dialog"),
-    tab = (name: string) => d.getByRole("button", { name, exact: true });
+    tab = (name: string) => d.getByRole("tab", { name, exact: true }),
+    button = (name: string) => d.getByRole("button", { name, exact: true });
   await expect(d.getByLabel("Name element-0")).toBeVisible();
   await d.screenshot({
     path: "test-results/catalog-" + info.project.name + ".png",
   });
+  await expect(d.getByRole("tab")).toHaveCount(8);
+  if (info.project.name === "mobile") {
+    const earlier = button("Show earlier tabs");
+    await expect(earlier).toBeDisabled();
+    await button("Show later tabs").click();
+    await expect(earlier).toBeEnabled();
+    await earlier.click();
+    await expect(tab("Elements")).toBeInViewport({ ratio: 0.99 });
+  }
+  await tab("Elements").press("ArrowRight");
+  await expect(
+    d.getByRole("tabpanel", { name: "Relationships" }),
+  ).toBeVisible();
+  await tab("Relationships").press("End");
+  await expect(tab("Compare")).toBeFocused();
+  await expect(tab("Compare")).toBeInViewport({ ratio: 0.99 });
+  await tab("Compare").press("Home");
+  await expect(tab("Elements")).toHaveAttribute("aria-selected", "true");
+  await d.getByPlaceholder("Search inventory").fill("no matching records");
+  await tab("Elements").click();
+  await expect(d.getByText("No elements match these filters.")).toBeVisible();
+  await d.getByPlaceholder("Search inventory").clear();
   await d.getByLabel("Name element-0").fill("Buyer");
   await d.getByLabel("Name element-0").blur();
   await expect
@@ -25,7 +48,7 @@ test("inventory, folders, fields, matrix, roadmap and incremental update", async
   await d.getByLabel("Applies to").selectOption("BusinessActor");
   await d.getByPlaceholder("Field name").fill("Start");
   await d.getByLabel("Data type").selectOption("Date");
-  await tab("Add field").click();
+  await button("Add field").click();
   await expect(d.getByText("Remove definition")).toBeVisible();
   await tab("Elements").click();
   await d.locator("tbody input[type=date]").first().fill("2026-04-04");
@@ -34,7 +57,7 @@ test("inventory, folders, fields, matrix, roadmap and incremental update", async
     .poll(async () => (await savedModel(page))?.elements[0].properties.Start)
     .toBe("2026-04-04");
   const downloading = page.waitForEvent("download");
-  await tab("Excel").click();
+  await button("Excel").click();
   expect(
     readInventory(readFileSync(await (await downloading).path())).elements[0],
   ).toBeTruthy();
@@ -42,13 +65,13 @@ test("inventory, folders, fields, matrix, roadmap and incremental update", async
   await expect(d).toContainText("1 dated element");
   await tab("Folders").click();
   await d.getByPlaceholder("Folder name").fill("Clients");
-  await tab("New folder").click();
-  await expect(tab("Clients (0)")).toBeVisible();
-  await tab("Entire model").click();
+  await button("New folder").click();
+  await expect(button("Clients (0)")).toBeVisible();
+  await button("Entire model").click();
   await d.getByLabel("Select Buyer", { exact: true }).check();
   await d.getByLabel("Destination folder").selectOption({ label: "Clients" });
-  await tab("Move selected (1)").click();
-  await expect(tab("Clients (1)")).toBeVisible();
+  await button("Move selected (1)").click();
+  await expect(button("Clients (1)")).toBeVisible();
   await tab("Matrix").click();
   await d
     .getByRole("combobox", { name: "Rows", exact: true })
@@ -56,11 +79,11 @@ test("inventory, folders, fields, matrix, roadmap and incremental update", async
   await d
     .getByRole("combobox", { name: "Columns", exact: true })
     .selectOption("ApplicationComponent");
-  const cell = tab("Buyer / Customer portal");
+  const cell = button("Buyer / Customer portal");
   await cell.click();
   await expect(cell).toHaveText("1");
   await cell.click();
-  await tab("Delete relationship from all views").click();
+  await button("Delete relationship from all views").click();
   await expect(cell).toHaveText("+");
   await tab("Compare").click();
   await d.getByLabel("Compare file").setInputFiles({
@@ -68,13 +91,13 @@ test("inventory, folders, fields, matrix, roadmap and incremental update", async
     mimeType: "text/csv",
     buffer: Buffer.from("id,type,name\nelement-0,BusinessActor,Client"),
   });
-  await tab("Select applicable").click();
-  await tab("Apply 1 changes").click();
+  await button("Select applicable").click();
+  await button("Apply 1 changes").click();
   await expect
     .poll(async () => (await savedModel(page))?.elements[0].labels.en)
     .toBe("Client");
   await tab("Roadmap").click();
-  await tab("Create diagram snapshot").click();
+  await button("Create diagram snapshot").click();
   await expect(d).toHaveCount(0);
   await expect.poll(async () => (await savedModel(page))?.views.length).toBe(2);
   await page.reload();
@@ -118,7 +141,7 @@ test("detail navigation and reusable view templates", async ({
   await heading.getByLabel("Back", { exact: true }).click();
   await page.getByLabel("Model inventory", { exact: true }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Views", exact: true }).click();
+  await dialog.getByRole("tab", { name: "Views", exact: true }).click();
   await dialog.getByText("Use current view as template").click();
   const before = await savedModel(page);
   await dialog.getByRole("button", { name: /^Create from / }).click();

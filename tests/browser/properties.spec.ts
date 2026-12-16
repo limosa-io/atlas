@@ -53,3 +53,35 @@ test("properties pair checkbox captions with their controls and retain field lab
     "Keep manual bends and guided points",
   ]);
 });
+
+test("reverse direction swaps both endpoints in one edit", async ({ page }) => {
+  await page.goto("/");
+  await page
+    .locator('.vue-flow__edge[data-id="connection-0-1"]')
+    .dispatchEvent("click");
+  const panel = page.getByLabel("Properties inspector", { exact: true });
+  if (!(await panel.isVisible()))
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
+  const source = panel.getByLabel("Source element");
+  const target = panel.getByLabel("Target element");
+  await expect(source).toHaveValue("element-0");
+  await panel.getByRole("button", { name: "Reverse direction" }).click();
+  await expect(source).toHaveValue("element-1");
+  await expect(target).toHaveValue("element-0");
+  const close = panel.getByRole("button", { name: "Close properties" });
+  if (await close.isVisible()) await close.click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  if (!(await panel.isVisible()))
+    await page.getByRole("button", { name: "Properties", exact: true }).click();
+  await expect(source).toHaveValue("element-0");
+  await expect(target).toHaveValue("element-1");
+  await panel
+    .getByRole("combobox", { name: "Relationship type" })
+    .selectOption("Assignment");
+  await expect(
+    panel.getByRole("button", { name: "Reverse direction" }),
+  ).toBeDisabled();
+  await expect(panel).toContainText(
+    "Assignment is unavailable in the opposite direction.",
+  );
+});

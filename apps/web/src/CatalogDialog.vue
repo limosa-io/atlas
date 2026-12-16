@@ -20,6 +20,7 @@ import {
 import { duplicateView } from "../../../packages/core/src/editor";
 import { plain } from "./store";
 import { work } from "./processing-client";
+import CatalogTabs from "./CatalogTabs.vue";
 import CatalogMatrix from "./CatalogMatrix.vue";
 import CatalogFolders from "./CatalogFolders.vue";
 import CatalogRoadmap from "./CatalogRoadmap.vue";
@@ -27,16 +28,6 @@ import CatalogCompare from "./CatalogCompare.vue";
 const props = defineProps<{ initial: string }>();
 const emit = defineEmits<{ open: [id: string] }>();
 const { store, data, save, update, spreadsheet } = useCatalog();
-const tabs = [
-  "Elements",
-  "Relationships",
-  "Folders",
-  "Fields",
-  "Matrix",
-  "Roadmap",
-  "Views",
-  "Compare",
-];
 const tab = ref(props.initial);
 const relation = computed(() => tab.value === "Relationships");
 const types = Object.values(layers).flat().sort();
@@ -80,7 +71,11 @@ const selected = computed(() => new Set(checked.value));
 const results = computed(() => {
   const q = query.value.toLowerCase();
   const value = (e: Element, k: string) =>
-    k === "name" ? label(e) : k === "type" ? e.type : (propertyText(e.properties[k]));
+    k === "name"
+      ? label(e)
+      : k === "type"
+        ? e.type
+        : propertyText(e.properties[k]);
   return records.value
     .filter(
       (e) =>
@@ -136,7 +131,7 @@ async function edit(e: Element, k: string, event: Event) {
         ? label(e)
         : k === ":documentation"
           ? (e.documentation.en ?? "")
-          : (propertyText(e.properties[k]));
+          : propertyText(e.properties[k]);
 }
 function change(e: Element, k: string, value: string) {
   const item = plain(e);
@@ -325,409 +320,446 @@ async function diagram() {
 <template>
   <div class="catalog">
     <h2>Model inventory</h2>
-    <nav aria-label="Inventory sections">
-      <button
-        v-for="t in tabs"
-        :key="t"
-        :class="{ active: tab === t }"
-        @click="switchTab(t)"
-      >
-        {{ t }}
-      </button>
-    </nav>
-    <template v-if="tab === 'Elements' || relation">
-      <div class="bar">
-        <input
-          type="search"
-          placeholder="Search inventory"
-          v-model="query"
-          @input="reset"
-        />
-        <select
-          aria-label="Filter inventory type"
-          v-model="scope"
-          @change="reset"
-        >
-          <option value="">All types</option>
-          <option v-for="t in relation ? relationshipTypes : types" :value="t">
-            {{ humanize(t) }}
-          </option>
-        </select>
-        <label
-          >Sort<select v-model="sort" @change="reset">
-            <option>name</option>
-            <option>type</option>
-            <option v-for="key in allFields">{{ key }}</option>
-          </select></label
-        >
-        <label
-          >Group<select v-model="group" @change="reset">
-            <option value="">None</option>
-            <option>type</option>
-            <option v-for="key in allFields">{{ key }}</option>
-          </select></label
-        >
-        <select
-          aria-label="Saved inventories"
-          v-if="data.filters.length"
-          @change="restore(read($event))"
-        >
-          <option value="">Saved inventories</option>
-          <option v-for="f in data.filters">{{ f.name }}</option>
-        </select>
-        <button @click="exportRows(false)">CSV</button
-        ><button @click="exportRows(true)">Excel</button
-        ><button @click="switchTab('Compare')">Import rows</button>
-      </div>
-      <details>
-        <summary>Columns and saved filters</summary>
-        <div class="bar">
-          <label v-for="k in allFields"
-            ><input type="checkbox" v-model="columns" :value="k" />{{
-              k
-            }}</label
-          ><input v-model="preset" placeholder="Inventory name" /><button
-            :disabled="!preset.trim()"
-            @click="saveFilter"
+    <CatalogTabs :active="tab" @select="tab !== $event && switchTab($event)" />
+    <div
+      class="inventory-panel"
+      role="tabpanel"
+      id="inventory-panel"
+      :aria-labelledby="'inventory-' + tab"
+    >
+      <template v-if="tab === 'Elements' || relation">
+        <div class="bar record-tools">
+          <input
+            type="search"
+            placeholder="Search inventory"
+            v-model="query"
+            @input="reset"
+          />
+          <select
+            aria-label="Filter inventory type"
+            v-model="scope"
+            @change="reset"
           >
-            Save filter</button
+            <option value="">All types</option>
+            <option
+              v-for="t in relation ? relationshipTypes : types"
+              :value="t"
+            >
+              {{ humanize(t) }}
+            </option>
+          </select>
+          <label
+            >Sort<select v-model="sort" @change="reset">
+              <option value="name">Name</option>
+              <option value="type">Type</option>
+              <option v-for="key in allFields">{{ key }}</option>
+            </select></label
+          >
+          <label
+            >Group<select v-model="group" @change="reset">
+              <option value="">None</option>
+              <option value="type">Type</option>
+              <option v-for="key in allFields">{{ key }}</option>
+            </select></label
+          >
+          <select
+            aria-label="Saved inventories"
+            v-if="data.filters.length"
+            @change="restore(read($event))"
+          >
+            <option value="">Saved inventories</option>
+            <option v-for="f in data.filters">{{ f.name }}</option>
+          </select>
+          <div class="transfer">
+            <button @click="exportRows(false)">CSV</button
+            ><button @click="exportRows(true)">Excel</button
+            ><button @click="switchTab('Compare')">Import rows</button>
+          </div>
+        </div>
+        <div class="record-options">
+          <details>
+            <summary>Columns and saved filters</summary>
+            <div class="bar">
+              <label v-for="k in allFields"
+                ><input type="checkbox" v-model="columns" :value="k" />{{
+                  k
+                }}</label
+              ><input v-model="preset" placeholder="Inventory name" /><button
+                :disabled="!preset.trim()"
+                @click="saveFilter"
+              >
+                Save filter</button
+              ><button
+                v-if="data.filters.some((f) => f.name === preset)"
+                @click="
+                  update({
+                    filters: data.filters.filter((f) => f.name !== preset),
+                  })
+                "
+              >
+                Remove filter
+              </button>
+            </div>
+          </details>
+          <details v-if="!relation">
+            <summary>Add element</summary>
+            <form class="bar" @submit.prevent="create">
+              <input placeholder="Element name" v-model="newName" /><select
+                v-model="newType"
+              >
+                <option v-for="t in types" :value="t">
+                  {{ humanize(t) }}
+                </option></select
+              ><button :disabled="!newName.trim()">Create element</button>
+            </form>
+          </details>
+        </div>
+        <div v-if="checked.length" class="bar">
+          <strong>{{ checked.length }} selected</strong
+          ><input
+            list="field-keys"
+            placeholder="Property name"
+            v-model="batchKey"
+          /><datalist id="field-keys">
+            <option v-for="k in allFields">{{ k }}</option></datalist
+          ><input placeholder="New value" v-model="batchValue" /><button
+            :disabled="!batchKey.trim() || checked.length > 5000"
+            @click="bulk"
+          >
+            {{ batchValue ? "Set property" : "Clear property" }}</button
           ><button
-            v-if="data.filters.some((f) => f.name === preset)"
-            @click="
-              update({ filters: data.filters.filter((f) => f.name !== preset) })
-            "
+            v-if="!relation"
+            :disabled="checked.length > 500"
+            @click="diagram"
           >
-            Remove filter
+            Create diagram</button
+          ><button @click="reset">Clear selection</button>
+        </div>
+        <div class="grid-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>
+                  <input
+                    type="checkbox"
+                    aria-label="Select filtered records"
+                    :checked="
+                      !!results.length && checked.length === results.length
+                    "
+                    @change="
+                      checked =
+                        checked.length === results.length
+                          ? []
+                          : results.map((e) => e.id)
+                    "
+                  />
+                </th>
+                <th>Name</th>
+                <th>Type</th>
+                <template v-if="relation"
+                  ><th>Source</th>
+                  <th>Target</th></template
+                >
+                <th v-for="key in columns">{{ key }}</th>
+                <th>Documentation</th>
+                <th>Used in</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="!results.length">
+                <td
+                  class="empty"
+                  :colspan="5 + columns.length + (relation ? 2 : 0)"
+                >
+                  No {{ relation ? "relationships" : "elements" }}
+                  {{
+                    query || scope ? "match these filters" : "in this model"
+                  }}.
+                </td>
+              </tr>
+              <template v-for="(e, i) in pageRows" :key="e.id">
+                <tr
+                  v-if="
+                    group &&
+                    (!i ||
+                      (group === 'type'
+                        ? e.type !== pageRows[i - 1].type
+                        : e.properties[group] !==
+                          pageRows[i - 1].properties[group]))
+                  "
+                >
+                  <th :colspan="8 + columns.length">
+                    {{
+                      group === "type"
+                        ? humanize(e.type)
+                        : e.properties[group] || "No value"
+                    }}
+                  </th>
+                </tr>
+                <tr>
+                  <td>
+                    <input
+                      type="checkbox"
+                      :aria-label="'Select ' + (label(e) || e.id)"
+                      v-model="checked"
+                      :value="e.id"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      :title="e.id"
+                      :aria-label="'Name ' + e.id"
+                      :value="label(e)"
+                      @change="edit(e, '', $event)"
+                    />
+                  </td>
+                  <td>{{ humanize(e.type) }}</td>
+                  <template v-if="relation"
+                    ><td>{{ names.get(String(e.source)) }}</td>
+                    <td>{{ names.get(String(e.target)) }}</td></template
+                  >
+                  <td v-for="k in columns">
+                    <span
+                      v-if="
+                        !field(e, k) &&
+                        data.fields.some((f) => f.name === k) &&
+                        !Object.hasOwn(e.properties, k)
+                      "
+                      title="Not applicable"
+                      >—</span
+                    ><select
+                      v-else-if="
+                        ['Choice', 'Boolean'].includes(field(e, k)?.kind ?? '')
+                      "
+                      :aria-label="k"
+                      :value="e.properties[k] ?? ''"
+                      @change="edit(e, k, $event)"
+                    >
+                      <option value="">—</option>
+                      <option
+                        v-for="opt in field(e, k)?.kind === 'Boolean'
+                          ? ['true', 'false']
+                          : field(e, k)?.options"
+                      >
+                        {{ opt }}
+                      </option></select
+                    ><input
+                      v-else
+                      :aria-label="k"
+                      :type="field(e, k)?.kind === 'Date' ? 'date' : 'text'"
+                      :value="propertyText(e.properties[k])"
+                      @change="edit(e, k, $event)"
+                    />
+                  </td>
+                  <td>
+                    <input
+                      aria-label="Documentation"
+                      :value="e.documentation.en"
+                      @change="edit(e, ':documentation', $event)"
+                    />
+                  </td>
+                  <td>
+                    <details v-if="uses.get(e.id)?.size">
+                      <summary>
+                        {{ uses.get(e.id)?.size }}
+                        {{ uses.get(e.id)?.size === 1 ? "view" : "views" }}
+                      </summary>
+                      <button
+                        v-for="id in uses.get(e.id)"
+                        @click="emit('open', id)"
+                      >
+                        {{ viewNames.get(id) }}
+                      </button>
+                    </details>
+                    <span v-else>—</span>
+                  </td>
+                </tr></template
+              >
+            </tbody>
+          </table>
+        </div>
+        <div class="bar">
+          {{ results.length }} records · Page {{ page + 1 }}
+          <button :disabled="!page" @click="page--">Previous</button
+          ><button
+            :disabled="(page + 1) * 50 >= results.length"
+            @click="page++"
+          >
+            Next
           </button>
         </div>
-      </details>
-      <details v-if="!relation">
-        <summary>Add element</summary>
-        <form class="bar" @submit.prevent="create">
-          <input placeholder="Element name" v-model="newName" /><select
-            v-model="newType"
+      </template>
+      <template v-else-if="tab === 'Fields'">
+        <p>
+          Define properties for an element or relationship type. Existing values
+          stay in place. Defaults apply to new records.
+        </p>
+        <form class="bar" @submit.prevent="defineField">
+          <label
+            >Applies to<select v-model="draft.scope">
+              <option v-for="t in [...types, ...relationshipTypes]" :value="t">
+                {{ humanize(t) }}
+              </option>
+            </select></label
           >
-            <option v-for="t in types" :value="t">
-              {{ humanize(t) }}
-            </option></select
-          ><button :disabled="!newName.trim()">Create element</button>
+          <input required placeholder="Field name" v-model="draft.name" /><input
+            placeholder="Group"
+            v-model="draft.group"
+          />
+          <select aria-label="Data type" v-model="draft.kind">
+            <option
+              v-for="k in [
+                'Text',
+                'Number',
+                'Currency',
+                'Choice',
+                'Boolean',
+                'Date',
+              ]"
+            >
+              {{ k }}
+            </option>
+          </select>
+          <input
+            v-if="draft.kind === 'Choice'"
+            required
+            v-model="options"
+            placeholder="Choices, comma separated"
+          />
+          <input
+            placeholder="Default"
+            v-model="draft.initial"
+            :required="draft.required"
+          /><label
+            ><input type="checkbox" v-model="draft.required" />Required</label
+          >
+          <button class="primary">
+            {{ editing < 0 ? "Add field" : "Save field" }}
+          </button>
         </form>
-      </details>
-      <div v-if="checked.length" class="bar">
-        <strong>{{ checked.length }} selected</strong
-        ><input
-          list="field-keys"
-          placeholder="Property name"
-          v-model="batchKey"
-        /><datalist id="field-keys">
-          <option v-for="k in allFields">{{ k }}</option></datalist
-        ><input placeholder="New value" v-model="batchValue" /><button
-          :disabled="!batchKey.trim() || checked.length > 5000"
-          @click="bulk"
-        >
-          {{ batchValue ? "Set property" : "Clear property" }}</button
-        ><button
-          v-if="!relation"
-          :disabled="checked.length > 500"
-          @click="diagram"
-        >
-          Create diagram</button
-        ><button @click="reset">Clear selection</button>
-      </div>
-      <div class="grid-scroll">
-        <table>
+        <p v-if="draft.required">
+          Supply a default for new records created on the diagram.
+        </p>
+        <table v-if="data.fields.length">
           <thead>
             <tr>
-              <th>
-                <input
-                  type="checkbox"
-                  aria-label="Select filtered records"
-                  :checked="
-                    !!results.length && checked.length === results.length
-                  "
-                  @change="
-                    checked =
-                      checked.length === results.length
-                        ? []
-                        : results.map((e) => e.id)
-                  "
-                />
-              </th>
-              <th>Name</th>
-              <th>Type</th>
-              <template v-if="relation"
-                ><th>Source</th>
-                <th>Target</th></template
-              >
-              <th v-for="key in columns">{{ key }}</th>
-              <th>Documentation</th>
-              <th>Used in</th>
+              <th>Group</th>
+              <th>Field</th>
+              <th>Applies to</th>
+              <th>Data type</th>
+              <th>Default</th>
+              <th>Actions</th>
             </tr>
           </thead>
           <tbody>
-            <template v-for="(e, i) in pageRows" :key="e.id">
-              <tr
-                v-if="
-                  group &&
-                  (!i ||
-                    (group === 'type'
-                      ? e.type !== pageRows[i - 1].type
-                      : e.properties[group] !==
-                        pageRows[i - 1].properties[group]))
-                "
-              >
-                <th :colspan="8 + columns.length">
-                  {{
-                    group === "type"
-                      ? humanize(e.type)
-                      : e.properties[group] || "No value"
-                  }}
-                </th>
-              </tr>
-              <tr>
-                <td>
-                  <input
-                    type="checkbox"
-                    :aria-label="'Select ' + (label(e) || e.id)"
-                    v-model="checked"
-                    :value="e.id"
-                  />
-                </td>
-                <td>
-                  <input
-                    :title="e.id"
-                    :aria-label="'Name ' + e.id"
-                    :value="label(e)"
-                    @change="edit(e, '', $event)"
-                  />
-                </td>
-                <td>{{ humanize(e.type) }}</td>
-                <template v-if="relation"
-                  ><td>{{ names.get(String(e.source)) }}</td>
-                  <td>{{ names.get(String(e.target)) }}</td></template
+            <tr v-for="(f, i) in data.fields">
+              <td>{{ f.group }}</td>
+              <td>{{ f.name }}</td>
+              <td>{{ humanize(f.scope) }}</td>
+              <td>{{ f.kind }} {{ f.required ? "· Required" : "" }}</td>
+              <td>{{ f.initial }}</td>
+              <td>
+                <button
+                  @click="
+                    draft = plain(f);
+                    options = f.options.join(',');
+                    editing = i;
+                  "
                 >
-                <td v-for="k in columns">
-                  <span
-                    v-if="
-                      !field(e, k) &&
-                      data.fields.some((f) => f.name === k) &&
-                      !Object.hasOwn(e.properties, k)
-                    "
-                    title="Not applicable"
-                    >—</span
-                  ><select
-                    v-else-if="
-                      ['Choice', 'Boolean'].includes(field(e, k)?.kind ?? '')
-                    "
-                    :aria-label="k"
-                    :value="e.properties[k] ?? ''"
-                    @change="edit(e, k, $event)"
-                  >
-                    <option value="">—</option>
-                    <option
-                      v-for="opt in field(e, k)?.kind === 'Boolean'
-                        ? ['true', 'false']
-                        : field(e, k)?.options"
-                    >
-                      {{ opt }}
-                    </option></select
-                  ><input
-                    v-else
-                    :aria-label="k"
-                    :type="field(e, k)?.kind === 'Date' ? 'date' : 'text'"
-                    :value="propertyText(e.properties[k])"
-                    @change="edit(e, k, $event)"
-                  />
-                </td>
-                <td>
-                  <input
-                    aria-label="Documentation"
-                    :value="e.documentation.en"
-                    @change="edit(e, ':documentation', $event)"
-                  />
-                </td>
-                <td>
-                  <details v-if="uses.get(e.id)?.size">
-                    <summary>
-                      {{ uses.get(e.id)?.size }}
-                      {{ uses.get(e.id)?.size === 1 ? "view" : "views" }}
-                    </summary>
-                    <button
-                      v-for="id in uses.get(e.id)"
-                      @click="emit('open', id)"
-                    >
-                      {{ viewNames.get(id) }}
-                    </button>
-                  </details>
-                  <span v-else>—</span>
-                </td>
-              </tr></template
-            >
+                  Edit</button
+                ><button
+                  :disabled="editing >= 0"
+                  @click="
+                    update({ fields: data.fields.filter((x) => x !== f) })
+                  "
+                >
+                  Remove definition
+                </button>
+              </td>
+            </tr>
           </tbody>
         </table>
-      </div>
-      <div class="bar">
-        {{ results.length }} records · Page {{ page + 1 }}
-        <button :disabled="!page" @click="page--">Previous</button
-        ><button :disabled="(page + 1) * 50 >= results.length" @click="page++">
-          Next
-        </button>
-      </div>
-    </template>
-    <template v-else-if="tab === 'Fields'">
-      <p>
-        Define properties for an element or relationship type. Existing values
-        stay in place. Defaults apply to new records.
-      </p>
-      <form class="bar" @submit.prevent="defineField">
-        <label
-          >Applies to<select v-model="draft.scope">
-            <option v-for="t in [...types, ...relationshipTypes]" :value="t">
-              {{ humanize(t) }}
-            </option>
-          </select></label
-        >
-        <input required placeholder="Field name" v-model="draft.name" /><input
-          placeholder="Group"
-          v-model="draft.group"
-        />
-        <select aria-label="Data type" v-model="draft.kind">
-          <option
-            v-for="k in [
-              'Text',
-              'Number',
-              'Currency',
-              'Choice',
-              'Boolean',
-              'Date',
-            ]"
+        <p v-else>No custom fields defined yet.</p>
+        <details v-if="problems.length">
+          <summary>{{ problems.length }} field issues</summary>
+          <p v-for="p in problems">{{ names.get(p.id) }} · {{ p.message }}</p>
+        </details>
+      </template>
+      <CatalogMatrix v-else-if="tab === 'Matrix'" />
+      <CatalogFolders
+        v-else-if="tab === 'Folders'"
+        @open="emit('open', $event)"
+      />
+      <CatalogRoadmap
+        v-else-if="tab === 'Roadmap'"
+        @open="emit('open', $event)"
+      />
+      <CatalogCompare v-else-if="tab === 'Compare'" />
+      <template v-else>
+        <div class="bar">
+          <input v-model="viewSearch" placeholder="Search views" /><button
+            @click="
+              update({
+                templates: data.templates.includes(store.view.id)
+                  ? data.templates.filter((id) => id !== store.view.id)
+                  : [...data.templates, store.view.id],
+              })
+            "
           >
-            {{ k }}
-          </option>
-        </select>
-        <input
-          v-if="draft.kind === 'Choice'"
-          required
-          v-model="options"
-          placeholder="Choices, comma separated"
-        />
-        <input
-          placeholder="Default"
-          v-model="draft.initial"
-          :required="draft.required"
-        /><label
-          ><input type="checkbox" v-model="draft.required" />Required</label
-        >
-        <button class="primary">
-          {{ editing < 0 ? "Add field" : "Save field" }}
-        </button>
-      </form>
-      <p v-if="draft.required">
-        Supply a default for new records created on the diagram.
-      </p>
-      <table>
-        <tbody>
-          <tr v-for="(f, i) in data.fields">
-            <td>{{ f.group }}</td>
-            <td>{{ f.name }}</td>
-            <td>{{ humanize(f.scope) }}</td>
-            <td>{{ f.kind }} {{ f.required ? "· Required" : "" }}</td>
-            <td>{{ f.initial }}</td>
-            <td>
-              <button
-                @click="
-                  draft = plain(f);
-                  options = f.options.join(',');
-                  editing = i;
-                "
-              >
-                Edit</button
-              ><button
-                :disabled="editing >= 0"
-                @click="update({ fields: data.fields.filter((x) => x !== f) })"
-              >
-                Remove definition
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-      <details v-if="problems.length">
-        <summary>{{ problems.length }} field issues</summary>
-        <p v-for="p in problems">{{ names.get(p.id) }} · {{ p.message }}</p>
-      </details>
-    </template>
-    <CatalogMatrix v-else-if="tab === 'Matrix'" />
-    <CatalogFolders
-      v-else-if="tab === 'Folders'"
-      @open="emit('open', $event)"
-    />
-    <CatalogRoadmap
-      v-else-if="tab === 'Roadmap'"
-      @open="emit('open', $event)"
-    />
-    <CatalogCompare v-else-if="tab === 'Compare'" />
-    <template v-else>
-      <div class="bar">
-        <input v-model="viewSearch" placeholder="Search views" /><button
-          @click="
-            update({
-              templates: data.templates.includes(store.view.id)
-                ? data.templates.filter((id) => id !== store.view.id)
-                : [...data.templates, store.view.id],
-            })
-          "
-        >
-          {{
-            data.templates.includes(store.view.id)
-              ? "Unmark template"
-              : "Use current view as template"
-          }}
-        </button>
-      </div>
-      <p>
-        Templates use the latest version of the view. Copies reuse the
-        underlying elements and relationships.
-      </p>
-      <table>
-        <thead>
-          <tr>
-            <th>View</th>
-            <th>Links to</th>
-            <th>Linked from</th>
-            <th>Template</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="v in store.model.views.filter((v) =>
-              label(v).toLowerCase().includes(viewSearch.toLowerCase()),
-            )"
-          >
-            <td>
-              <button @click="emit('open', v.id)">{{ label(v) }}</button>
-            </td>
-            <td v-for="side in ['from', 'to'] as const">
-              <button
-                v-for="id in new Set(
-                  links
-                    .filter((l) => l[side] === v.id)
-                    .map((l) => (side === 'from' ? l.to : l.from)),
-                )"
-                @click="emit('open', id)"
-              >
-                {{ viewNames.get(id) }}
-              </button>
-            </td>
-            <td>
-              <button v-if="data.templates.includes(v.id)" @click="copy(v.id)">
-                Create from {{ label(v) }}
-              </button>
-            </td>
-          </tr>
-        </tbody>
-      </table>
-    </template>
+            {{
+              data.templates.includes(store.view.id)
+                ? "Unmark template"
+                : "Use current view as template"
+            }}
+          </button>
+        </div>
+        <p>
+          Templates use the latest version of the view. Copies reuse the
+          underlying elements and relationships.
+        </p>
+        <table>
+          <thead>
+            <tr>
+              <th>View</th>
+              <th>Links to</th>
+              <th>Linked from</th>
+              <th>Template</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="v in store.model.views.filter((v) =>
+                label(v).toLowerCase().includes(viewSearch.toLowerCase()),
+              )"
+            >
+              <td>
+                <button @click="emit('open', v.id)">{{ label(v) }}</button>
+              </td>
+              <td v-for="side in ['from', 'to'] as const">
+                <button
+                  v-for="id in new Set(
+                    links
+                      .filter((l) => l[side] === v.id)
+                      .map((l) => (side === 'from' ? l.to : l.from)),
+                  )"
+                  @click="emit('open', id)"
+                >
+                  {{ viewNames.get(id) }}
+                </button>
+              </td>
+              <td>
+                <button
+                  v-if="data.templates.includes(v.id)"
+                  @click="copy(v.id)"
+                >
+                  Create from {{ label(v) }}
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </template>
+    </div>
   </div>
 </template>
 <style>
@@ -740,10 +772,11 @@ async function diagram() {
   flex-direction: column;
   overflow: auto;
 }
-.catalog {
+.catalog,
+.inventory-panel {
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 12px;
   min-height: 0;
   flex: 1;
 }
@@ -755,27 +788,48 @@ async function diagram() {
   color: var(--muted);
   max-width: 80ch;
 }
-.catalog nav,
 .catalog .bar {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
-.catalog nav {
-  border-bottom: 1px solid var(--border);
-  padding-bottom: 10px;
-  gap: 4px;
+.catalog .bar label {
+  flex-direction: row;
+  min-width: 0;
 }
-.catalog nav button {
-  border-color: transparent;
-  background: transparent;
-  font-weight: 600;
+.catalog .bar select {
+  min-width: 0;
+  font-weight: 400;
 }
-.catalog nav button.active,
-.catalog nav button:hover {
-  background: var(--active);
-  color: var(--active-ink);
+.catalog .record-tools input[type="search"] {
+  flex: 1 1 180px;
+  min-width: 0;
+}
+.catalog .record-tools select {
+  max-width: 210px;
+}
+.catalog .transfer {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+}
+.catalog .record-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  font-size: 13px;
+}
+.catalog .record-options details[open] {
+  width: 100%;
+}
+.catalog .record-options summary {
+  padding-block: 5px;
+}
+.catalog .empty {
+  text-align: center;
+  color: var(--muted);
+  padding: 24px;
 }
 .catalog .bar label,
 .catalog .bar input,
@@ -873,13 +927,27 @@ async function diagram() {
   border-color: transparent;
 }
 @media (max-width: 720px) {
-  .catalog {
+  .catalog,
+  .inventory-panel {
     min-height: auto;
   }
-  .catalog nav {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    flex-shrink: 0;
+  .catalog .record-tools input[type="search"],
+  .catalog .record-tools > select {
+    flex-basis: 100%;
+    max-width: 100%;
+  }
+  .catalog .record-tools label {
+    flex: 1;
+  }
+  .catalog .record-tools label select {
+    flex: 1;
+    width: 0;
+  }
+  .catalog .transfer {
+    width: 100%;
+  }
+  .catalog .transfer button {
+    flex: auto;
   }
   .catalog .grid-scroll {
     max-height: 55dvh;

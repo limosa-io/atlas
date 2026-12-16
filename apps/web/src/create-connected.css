@@ -204,34 +204,6 @@
   margin: 10px 0 18px;
   min-height: 36px;
 }
-.connect-preview {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 14px 0;
-  border-block: 1px solid var(--border);
-}
-.connect-preview > .relationship-line-preview {
-  width: 65px;
-  flex-shrink: 0;
-  color: var(--accent);
-}
-.connect-endpoint {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.connect-endpoint small {
-  color: var(--muted);
-}
-.connect-reverse {
-  margin-top: 8px;
-  font-size: 12px;
-}
 .connect-footer {
   position: sticky;
   bottom: -1px;

@@ -523,6 +523,29 @@ export function reconnectRelationship(
       continue;
     const connections = view.connections.flatMap((c) => {
       if (c.relationshipId !== relationshipId) return [c];
+      // Swap the actual occurrences, even when a concept appears multiple times.
+      if (source === relationship.target && target === relationship.source) {
+        const route = c.routing;
+        return [
+          {
+            ...c,
+            source: c.target,
+            target: c.source,
+            sourceKind: c.targetKind,
+            targetKind: c.sourceKind,
+            bendpoints: c.bendpoints.slice().reverse(),
+            routing: route && {
+              ...route,
+              source: route.target,
+              target: route.source,
+              points: route.points.slice().reverse(),
+              label: route.label && { ...route.label, t: 1 - route.label.t },
+              resolved: undefined,
+              signature: undefined,
+            },
+          },
+        ];
+      }
       const occurrence = (concept: string, current: string) => {
         const candidates = [
           ...view.nodes.filter((n) => n.elementId === concept),

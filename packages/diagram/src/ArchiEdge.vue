@@ -9,6 +9,7 @@ import {
   type Position,
 } from "@vue-flow/core";
 import { useRouteTransition } from "./use-route-transition.js";
+import { multiplicityLabels } from "./labels.js";
 import { edgeNotation } from "./edge-notation.js";
 import { bridgePath, crossingGapRadius, routeBounds } from "./crossings.js";
 import RelationshipLabel from "./RelationshipLabel.vue";
@@ -69,6 +70,9 @@ const routed = computed(
     moving.value ??
     props.data?.routing?.resolved ??
     props.data?.displayPoints,
+);
+const endLabels = computed(() =>
+  multiplicityLabels(routed.value ?? [], props.data?.multiplicities),
 );
 const labelPosition = computed(() =>
   !editingPath.value && !moving.value && props.data?.labelPosition
@@ -191,7 +195,24 @@ const startArrow = computed(() => notation.value.start);
         startArrow
           ? `url(#${id}-start)`
           : undefined
-      " /></g
+      "
+    />
+    <text
+      v-for="item in endLabels"
+      :key="item.end"
+      class="uml-multiplicity"
+      :x="item.x"
+      :y="item.y"
+      text-anchor="middle"
+      dominant-baseline="central"
+      font-size="12"
+      fill="var(--ink, #243443)"
+      stroke="var(--canvas, white)"
+      stroke-width="3"
+      paint-order="stroke"
+      pointer-events="none"
+      >{{ item.text }}</text
+    ></g
   ><EdgeLabelRenderer v-if="data?.label"
     ><RelationshipLabel
       :text="data.label"

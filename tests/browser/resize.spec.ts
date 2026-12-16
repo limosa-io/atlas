@@ -51,11 +51,25 @@ test("resize grips preview geometry, preserve connections and undo in one step",
     original.height,
   );
   await page.screenshot({ path: `/tmp/atlas-resize-${info.project.name}.png` });
+  // An eventual size assertion misses a flash while routing is in flight.
+  const release = await figure.evaluateHandle((svg) => {
+    const size = () => [svg.getAttribute("width"), svg.getAttribute("height")];
+    const preview = size();
+    const changes: (string | null)[][] = [];
+    const observer = new MutationObserver(() => changes.push(size()));
+    observer.observe(svg, { attributeFilter: ["width", "height"] });
+    return () => {
+      observer.disconnect();
+      return { preview, sizes: [...changes, size()] };
+    };
+  });
   await page.mouse.up();
   await expect(node.locator(".resize-dimensions")).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Undo", exact: true }),
   ).toBeEnabled();
+  const { preview, sizes } = await release.evaluate((finish) => finish());
+  for (const size of sizes) expect(size).toEqual(preview);
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(figure).toHaveAttribute("width", String(original.width));
   await expect(figure).toHaveAttribute("height", String(original.height));

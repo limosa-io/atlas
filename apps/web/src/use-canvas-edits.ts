@@ -1,3 +1,4 @@
+import type { ResizeParams } from "@vue-flow/node-resizer";
 import type { NodeDragEvent, ViewportTransform } from "@vue-flow/core";
 import { ref, shallowRef, type Ref } from "vue";
 import {
@@ -122,11 +123,10 @@ export function useCanvasEdits(
     void apply(moves);
   }
 
-  function resize(id: string, event: any) {
+  async function resize(id: string, p: ResizeParams) {
     const n = store.view.nodes.find((n) => n.id === id)!;
     if (n.locked) return;
-    const p = event.params ?? event;
-    void apply([
+    await apply([
       {
         type: "putOccurrence",
         viewId: store.view.id,

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import { connectionHit, type ConnectionPick } from "./connection-hit";
+import type { ResizeParams } from "@vue-flow/node-resizer";
 import { Background } from "@vue-flow/background";
 import { Controls } from "@vue-flow/controls";
 import {
@@ -17,6 +18,7 @@ import type { QuickChoice } from "../../../packages/diagram/src/QuickConnectArro
 import ArchiNode from "../../../packages/diagram/src/ArchiNode.vue";
 import ConnectionAnchor from "../../../packages/diagram/src/ConnectionAnchor.vue";
 const props = defineProps<{
+  commitResize: (id: string, bounds: ResizeParams) => Promise<void>;
   nodes: Node[];
   edges: Edge[];
   gridSize?: number;
@@ -55,7 +57,6 @@ const emit = defineEmits<{
     port: { id: string; side: Port["side"]; offset: number },
   ];
   portAdd: [id: string, port: { side: Port["side"]; offset: number }];
-  resize: [id: string, event: unknown];
   endpointMove: [
     id: string,
     event: {
@@ -241,7 +242,7 @@ function endTouch(event: TouchEvent) {
         @rename="emit('rename', props.id, $event)"
         @port-move="emit('portMove', props.id, $event)"
         @port-add="emit('portAdd', props.id, $event)"
-        @resize="emit('resize', props.id, $event)" />
+        :commit-resize="commitResize" />
       <span
         v-if="
           endpointTarget === props.id ||

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import ConnectionDirection from "./ConnectionDirection.vue";
 import {fileFilter} from "../../../packages/processing/src/manifests.js";
 import { defineAsyncComponent } from "vue";
 import { useVueFlow } from "@vue-flow/core";
@@ -1756,7 +1757,7 @@ onMounted(async () => {
           @rename="renameOccurrence"
           @port-move="movePort"
           @port-add="addPort"
-          @resize="resize"
+          :commit-resize="resize"
           @route-edit="editRoute"
           @label-change="setLabelPosition"
           @endpoint-move="moveEndpoint"
@@ -1853,13 +1854,11 @@ onMounted(async () => {
               <X :size="18" />
             </button>
           </div>
-          <p>
-            {{ endpointName(pendingConnection.source) }} →
-            {{ endpointName(pendingConnection.target) }}
-          </p>
-          <button class="quiet" @click="reverseConnection">
-            Reverse direction
-          </button>
+          <ConnectionDirection
+            :from="endpointName(pendingConnection.source)"
+            :to="endpointName(pendingConnection.target)"
+            @reverse="reverseConnection"
+          />
           <div class="relationship-options">
             <button
               v-for="type in pendingOptions"

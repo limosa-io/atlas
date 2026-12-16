@@ -23,7 +23,12 @@ import {
   routeBounds,
 } from "./crossings.js";
 import { edgeNotation } from "./edge-notation.js";
-import { labelPositions, relationshipLabel } from "./labels.js";
+import {
+  labelPositions,
+  multiplicities,
+  multiplicityLabels,
+  relationshipLabel,
+} from "./labels.js";
 import { escapeXml, figureStyle, figureSvg, wrapText } from "./notation.js";
 const esc = escapeXml;
 export function viewDrawing(model: Model, view: View, tight = false) {
@@ -90,6 +95,13 @@ export function viewDrawing(model: Model, view: View, tight = false) {
   const visibleConnections = view.connections.filter(
     (c) => !isNestedConnection(view, c),
   );
+  const relationships = new Map(model.relationships.map((r) => [r.id, r]));
+  const endLabels = visibleConnections.flatMap((c) =>
+    multiplicityLabels(
+      connectionPath(view, c),
+      multiplicities(view, relationships.get(c.relationshipId ?? "")),
+    ),
+  );
   const routePoints = visibleConnections.flatMap((c) =>
     connectionPath(view, c),
   );
@@ -115,6 +127,12 @@ export function viewDrawing(model: Model, view: View, tight = false) {
           (Math.hypot(n.width, n.height) - Math.min(n.width, n.height)) / 2,
       ),
   );
+  for (const { x, y, halfWidth } of endLabels) {
+    routePoints.push(
+      { x: x - halfWidth - 3, y: y - 10 },
+      { x: x + halfWidth + 3, y: y + 10 },
+    );
+  }
   const minX =
       Math.min(
         crop ? Infinity : 0,
@@ -174,7 +192,7 @@ export function viewDrawing(model: Model, view: View, tight = false) {
       )
         return "";
       const points = connectionPath(view, c),
-        r = model.relationships.find((r) => r.id === c.relationshipId),
+        r = relationships.get(c.relationshipId ?? ""),
         n = edgeNotation(
           c.kind === "annotation" ? "Annotation" : r?.type,
           r?.accessType,
@@ -204,6 +222,12 @@ export function viewDrawing(model: Model, view: View, tight = false) {
       return `<defs>${mask}<marker id="${id}-end" viewBox="0 0 12 12" refX="11" refY="6" markerWidth="10" markerHeight="10" orient="auto-start-reverse">${n.endShape === "arrow" ? arrow : triangle}</marker><marker id="${id}-start" viewBox="0 0 14 12" refX="1" refY="6" markerWidth="12" markerHeight="10" orient="auto">${start}</marker></defs><path${holes.length ? ` mask="url(#${id}-crossings)"` : ""} d="${bridgePath(points, bridges.get(c.id))}" fill="none" stroke="#536477" stroke-width="1.4"${n.dash ? ` stroke-dasharray="${n.dash}"` : ""}${n.end ? ` marker-end="url(#${id}-end)"` : ""}${n.start ? ` marker-start="url(#${id}-start)"` : ""}/>${text ? `<text x="${pos.x}" y="${pos.y}" text-anchor="middle" dominant-baseline="central" font-size="11" font-family="sans-serif" fill="#243443" stroke="white" stroke-width="5" paint-order="stroke">${esc(text)}</text>` : ""}`;
     })
     .join("");
+  const multiplicityText = endLabels
+    .map(
+      ({ x, y, text }) =>
+        `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central" font-size="12" font-family="sans-serif" fill="#243443" stroke="white" stroke-width="3" paint-order="stroke">${esc(text)}</text>`,
+    )
+    .join("");
   const shape = (container: boolean) =>
     figures
       .filter((n) => n.container === container)
@@ -222,7 +246,7 @@ export function viewDrawing(model: Model, view: View, tight = false) {
     minX,
     minY,
     viewBox: `${minX} ${minY} ${width} ${height + legendHeight}`,
-    content: shape(true) + lines + shape(false) + legendSvg,
+    content: shape(true) + lines + multiplicityText + shape(false) + legendSvg,
   };
 }
 

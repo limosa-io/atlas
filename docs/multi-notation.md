@@ -12,7 +12,9 @@ Add another occurrence to show the same object on a different diagram.
 Changing the name, attributes or operations updates every occurrence. Geometry
 and rendering styles belong to each occurrence. Use the existing connection
 controls and relationship selector. For classes, put one attribute or operation
-on each line in Properties. Resize the box to show additional members.
+on each line in Properties. Associations, aggregations and compositions show
+each populated multiplicity beside its corresponding endpoint on the canvas
+and in exported images. Resize the box to show additional members.
 
 | Family | Available modeling tools |
 | --- | --- |

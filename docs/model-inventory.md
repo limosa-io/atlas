@@ -2,6 +2,8 @@
 
 Open **Inventory** in the workspace sidebar. On a small screen, open navigation first. Changes use the project’s undo history. Save an Editor JSON copy to retain field definitions, saved filters, detail links and template settings across projects.
 
+The tabs group model records and views, folders and fields, then matrix, roadmap and comparison tools. When the tabs extend beyond the dialog, swipe or use the chevrons to reveal more. With a tab focused, use Left and Right to switch sections, Home for Elements or End for Compare.
+
 ## Edit records and relationships
 
 - **Elements** and **Relationships** let you edit records across views. Choose columns, sort, filter or group rows and save the filter for reuse. Apply a property to up to 5,000 selected records at a time. Create a diagram from up to 500 selected elements.

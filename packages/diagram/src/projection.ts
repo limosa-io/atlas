@@ -13,7 +13,7 @@ import {
   pathLabel,
 } from "../../core/src/routing-geometry.js";
 import { crossingGaps } from "./crossings.js";
-import { labelPositions } from "./labels.js";
+import { labelPositions, multiplicities } from "./labels.js";
 
 /** Common saved diagram projection. Interaction state stays with the host. */
 export function projectDiagram(
@@ -115,6 +115,7 @@ export function projectDiagram(
         labelPosition: labels.get(c.id),
         label: relationship ? label(relationship) : "",
         accessType: relationship?.accessType,
+        multiplicities: multiplicities(view, relationship),
         isDirected: relationship?.isDirected,
         concept: relationship?.type,
       },

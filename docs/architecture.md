@@ -85,7 +85,10 @@ an endpoint onto a box preserves the opposite endpoint's attachment.
 New connectors are saved immediately as Association relationships. The type
 picker changes that existing relationship. Clicking outside the picker, pressing
 Escape or closing it keeps Association. Reversing direction updates the saved
-endpoints. Undoing a type choice restores Association. Undoing creation
+endpoints. In the inspector, reversing a supported relationship swaps its
+occurrences across all views in one edit. Attachments follow their endpoints,
+route points reverse order and label positions are measured from the new source.
+Undoing a type choice restores Association. Undoing creation
 removes the connector.
 
 Resize controls appear on hover without changing selection. Selected nodes
@@ -93,8 +96,10 @@ keep their controls when the pointer leaves, and touch users can tap to select.
 Corner grips have zoom-aware
 hit areas (larger on touch devices); edge strips provide directional cursors and
 hover feedback while side-center connection handles remain accessible. During a
-drag, the figure and size readout use temporary dimensions. Releasing commits
-through the existing resize command and history path. Port editing hides resize
+drag, the figure and size readout use temporary dimensions. On release, the
+readout disappears and the figure keeps its preview size until routing finishes.
+The committed model then supplies the dimensions, including the original size
+if routing failed or was cancelled. Port editing hides resize
 controls to avoid competing drag targets.
 
 Selected canvas boxes move by one model unit with an arrow key, or ten with
